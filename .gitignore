@@ -1,0 +1,11 @@
+.DS_Store
+.mygo/
+build/
+dist/
+*.test
+*.out
+coverage.txt
+/satin-gallery
+/satin-check
+/satin-mygo
+/satin-gen
