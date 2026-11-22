@@ -1,0 +1,240 @@
+// cmd/satin-check 是面向 MyGo 原生界面的「AI 味七个根源」Go AST 静态检查器。
+// 用法：CGO_ENABLED=0 go run ./cmd/satin-check [-json] [目录...]
+package main
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+// Finding 单条违规记录（映射至 AI 味七个根源之一）。
+type Finding struct {
+	Rule     string `json:"rule"`
+	Root     string `json:"root"`     // self-talk / fake / misfit / noise / semantics / ideal / abrupt
+	Severity string `json:"severity"` // error / warn
+	File     string `json:"file"`
+	Line     int    `json:"line"`
+	Message  string `json:"message"`
+}
+
+var (
+	// 自说自话：禁止出现的 AI 废话与调试信息
+	selfTalkPhrases = []string{
+		"这是对话的开始",
+		"从下面挑一个开始",
+		"先写点什么再发送",
+		"服务端算了",
+		"所有组件即时跟着变",
+		"往上翻会继续加载",
+		"可以一直往下写",
+	}
+	// 英文全大写装饰眉题（如 "WORKSPACE / PROJECTS"、"YOUR AI COMPANION"）
+	eyebrowRe = regexp.MustCompile(`^[A-Z][A-Z0-9\s·/|,_-]{5,}$`)
+	// 魔法棒/装饰 emoji
+	aiEmojiRe = regexp.MustCompile(`[✨🚀🔥🎉💡🤖⭐🌟]`)
+)
+
+func main() {
+	asJSON := flag.Bool("json", false, "以 JSON 输出结果")
+	flag.Parse()
+
+	targets := flag.Args()
+	if len(targets) == 0 {
+		targets = []string{"."}
+	}
+
+	var all []Finding
+	for _, root := range targets {
+		findings, err := CheckDir(root)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "satin-check: %v\n", err)
+			os.Exit(2)
+		}
+		all = append(all, findings...)
+	}
+
+	errCount, warnCount := 0, 0
+	for _, f := range all {
+		if f.Severity == "error" {
+			errCount++
+		} else {
+			warnCount++
+		}
+	}
+
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(map[string]any{
+			"errors":   errCount,
+			"warnings": warnCount,
+			"findings": all,
+		})
+	} else {
+		for _, f := range all {
+			fmt.Printf("[%s][%s/%s] %s:%d %s\n", strings.ToUpper(f.Severity), f.Root, f.Rule, f.File, f.Line, f.Message)
+		}
+		fmt.Printf("satin-check: %d error, %d warn\n", errCount, warnCount)
+	}
+	if errCount > 0 {
+		os.Exit(1)
+	}
+}
+
+// CheckDir 扫描目录内所有业务 Go 源码（自动跳过 *_gen.go、*_test.go、theme/ 令牌定义与 vendor/.git）。
+func CheckDir(root string) ([]Finding, error) {
+	var out []Finding
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			name := d.Name()
+			if name == ".git" || name == "vendor" || name == "third_party" || name == "node_modules" || name == ".mygo" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") || strings.HasSuffix(p, "_gen.go") {
+			return nil
+		}
+		// 跳过令牌库本身、检查器自身与代码生成器
+		norm := filepath.ToSlash(p)
+		if strings.Contains(norm, "/theme/") || strings.HasPrefix(norm, "theme/") ||
+			strings.Contains(norm, "/cmd/satin-check/") || strings.Contains(norm, "/cmd/satin-gen/") {
+			return nil
+		}
+		fsFindings, err := CheckFile(p)
+		if err != nil {
+			return err
+		}
+		out = append(out, fsFindings...)
+		return nil
+	})
+	return out, err
+}
+
+// CheckFile 解析单个 Go 源文件并执行全部 AI 味七个根源规则。
+func CheckFile(path string) ([]Finding, error) {
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return CheckSource(path, src)
+}
+
+// CheckSource 对给定 Go 源码字节流执行 AST 静态检查。
+func CheckSource(filename string, src []byte) ([]Finding, error) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, filename, src, 0)
+	if err != nil {
+		return nil, err
+	}
+
+	var out []Finding
+	add := func(pos token.Pos, rule, root, sev, msg string) {
+		p := fset.Position(pos)
+		out = append(out, Finding{
+			Rule:     rule,
+			Root:     root,
+			Severity: sev,
+			File:     filename,
+			Line:     p.Line,
+			Message:  msg,
+		})
+	}
+
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.CallExpr:
+			if sel, ok := x.Fun.(*ast.SelectorExpr); ok {
+				pkgIdent, _ := sel.X.(*ast.Ident)
+				pkg := ""
+				if pkgIdent != nil {
+					pkg = pkgIdent.Name
+				}
+				name := sel.Sel.Name
+
+				// 1. 根源「假」：严禁调用 ui.Avatar 生成文字头像
+				if pkg == "ui" && name == "Avatar" {
+					add(x.Pos(), "no-text-avatar", "fake", "error", "严禁使用 ui.Avatar 文字头像，请改用 avatars.View(c, avatars.Options{Seed: ...})")
+				}
+				// 2. 根源「只在理想条件下成立」：业务代码禁止写死颜色（必须走 theme.Of(c) 令牌）
+				if pkg == "ui" && (name == "Hex" || name == "RGB" || name == "RGBA") {
+					add(x.Pos(), "no-hardcoded-color", "ideal", "error", fmt.Sprintf("不要在界面里写死 ui.%s(...)，请改用 theme.Of(c) 令牌以同时兼容浅/深两套主题", name))
+				}
+				// 3. 根源「堆信号」：禁止滥用渐变与彩色投影
+				if name == "LinearGradient" || name == "ConicGradient" || name == "RadialGradient" ||
+					name == "FillGradient" || name == "FillConicGradient" || name == "FillRadialGradient" {
+					add(x.Pos(), "no-gradient", "noise", "error", "禁止堆叠渐变背景或描边，保持苹果克制纯色层级")
+				}
+				// 4. 根源「照搬」：避免裸用 ui.PrimaryButton / ui.AlertDialog 绕过 Satin 规范
+				if pkg == "ui" && (name == "PrimaryButton" || name == "AlertDialog") {
+					add(x.Pos(), "use-satin-component", "misfit", "warn", fmt.Sprintf("建议改用 satin 对应组件代替裸 ui.%s，保证圆角、对比度与动效统一", name))
+				}
+				// 5. 根源「只在理想条件下成立」：间距优先使用 4 的倍数或语义令牌
+				if name == "Gap" || name == "Padding" {
+					for _, arg := range x.Args {
+						if lit, ok := arg.(*ast.BasicLit); ok && lit.Kind == token.INT {
+							if v, err := strconv.Atoi(lit.Value); err == nil && v > 6 && v%4 != 0 && v != 10 && v != 14 {
+								add(arg.Pos(), "spacing-grid", "ideal", "warn", fmt.Sprintf("间距 %d 不是 4 的倍数，请改用 theme.Sp* 或 tok.Space.*", v))
+							}
+						}
+					}
+				}
+				// 6. 根源「生硬」：ElementTransition 仅做出入动效时提醒设置 Colors: true（避免误过渡位置）
+				if name == "Transition" && len(x.Args) == 1 {
+					if cl, ok := x.Args[0].(*ast.CompositeLit); ok {
+						hasColors := false
+						for _, elt := range cl.Elts {
+							if kv, ok := elt.(*ast.KeyValueExpr); ok {
+								if id, ok := kv.Key.(*ast.Ident); ok && id.Name == "Colors" {
+									hasColors = true
+								}
+							}
+						}
+						if !hasColors {
+							add(x.Pos(), "transition-explicit-colors", "abrupt", "warn", "ui.ElementTransition 建议显式声明 Colors: true 或改用 motion.* 预设，防止误过渡位置与尺寸")
+						}
+					}
+				}
+			}
+
+		case *ast.BasicLit:
+			if x.Kind == token.STRING {
+				s, err := strconv.Unquote(x.Value)
+				if err != nil {
+					return true
+				}
+				trimmed := strings.TrimSpace(s)
+				// 7. 根源「自说自话」：禁止 AI 废话与调试文案
+				for _, bad := range selfTalkPhrases {
+					if strings.Contains(trimmed, bad) {
+						add(x.Pos(), "copy-self-talk", "self-talk", "error", fmt.Sprintf("发现自说自话/调试废话文案 %q，请删除", bad))
+					}
+				}
+				// 8. 根源「照搬」：禁止 AI 模板式全大写英文装饰眉题
+				if len(trimmed) >= 8 && eyebrowRe.MatchString(trimmed) && strings.Contains(trimmed, " ") {
+					add(x.Pos(), "no-eyebrow-en", "misfit", "warn", fmt.Sprintf("疑似英文装饰眉题 %q，中文桌面产品请移除装饰性英文小标题", trimmed))
+				}
+				// 9. 根源「堆信号」：禁止装饰性 emoji
+				if aiEmojiRe.MatchString(trimmed) {
+					add(x.Pos(), "no-decorative-emoji", "noise", "error", fmt.Sprintf("界面文本包含装饰 emoji %q，请改用 icons.* 单色线性图标", trimmed))
+				}
+			}
+		}
+		return true
+	})
+
+	return out, nil
+}
