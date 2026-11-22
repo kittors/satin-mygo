@@ -46,12 +46,16 @@ func Select[T comparable](c *ui.Context, selected *T, options []SelectOption[T],
 		border = tok.LineControlHover
 	}
 
+	padX := float32(11)
+	if tok.Radii.Button >= theme.RadiusFull/2 {
+		padX = 14
+	}
 	parts.Trigger.
-		Height(34).
-		MinWidth(140).
-		Padding(0, 10).
+		Height(32).
+		MinWidth(148).
+		Padding(0, 10, 0, padX).
 		Gap(8).
-		Radius(tok.Radii.MD).
+		Radius(tok.Radii.Button).
 		Background(tok.FieldBg).
 		Border(1, border).
 		AlignItems(ui.Center).
@@ -63,7 +67,7 @@ func Select[T comparable](c *ui.Context, selected *T, options []SelectOption[T],
 			if !hasValue {
 				fg = tok.TextDisabled
 			}
-			ui.Text(c, currentLabel).FontSize(tok.Type.Body).TextColor(fg).SingleLine()
+			ui.Text(c, currentLabel).FontSize(tok.Type.Small).TextColor(fg).SingleLine()
 			rot := parts.Trigger.AnimateWith("sn-sel-chev", boolF(open)*180, motion.DurationInstant, motion.EaseOut)
 			ui.Box(c).Size(14, 14).Rotate(rot).TransformOrigin(0.5, 0.5).Shrink(0).Children(func() {
 				icons.View(c, icons.ChevronDown, 14, tok.TextTertiary)
@@ -128,7 +132,7 @@ func TagInput(c *ui.Context, tags *[]string, draft *string, placeholder string) 
 		Gap(6).
 		MinHeight(36).
 		Padding(5, 8).
-		Radius(tok.Radii.MD).
+		Radius(min(tok.Radii.Button, float32(14))).
 		Background(tok.FieldBg).
 		Border(1, tok.LineControl).
 		Transition(motion.HoverColors())
@@ -186,12 +190,16 @@ func DatePicker(c *ui.Context, date *time.Time, open *bool) ui.Element {
 	if date != nil && !date.IsZero() {
 		label = date.Format("2006-01-02")
 	}
+	padX := float32(11)
+	if tok.Radii.Button >= theme.RadiusFull/2 {
+		padX = 14
+	}
 	trigger := ui.ButtonBase(c).
-		Height(34).
-		MinWidth(156).
-		Padding(0, 10).
+		Height(32).
+		MinWidth(148).
+		Padding(0, 10, 0, padX).
 		Gap(8).
-		Radius(tok.Radii.MD).
+		Radius(tok.Radii.Button).
 		Background(tok.FieldBg).
 		Border(1, tok.LineControl).
 		AlignItems(ui.Center).
@@ -204,8 +212,8 @@ func DatePicker(c *ui.Context, date *time.Time, open *bool) ui.Element {
 		trigger.Border(1, tok.LineControlHover)
 	}
 	trigger.Children(func() {
-		ui.Text(c, label).FontSize(tok.Type.Body).FontFeatures("tnum").TextColor(tok.TextPrimary).SingleLine()
-		icons.View(c, icons.Calendar, 15, tok.TextTertiary)
+		ui.Text(c, label).FontSize(tok.Type.Small).FontFeatures("tnum").TextColor(tok.TextPrimary).SingleLine()
+		icons.View(c, icons.Calendar, 14, tok.TextTertiary)
 	})
 	if trigger.Clicked() && open != nil {
 		*open = !*open
@@ -239,19 +247,23 @@ func ColorPicker(c *ui.Context, col *ui.Color, open *bool) ui.Element {
 		cur = *col
 	}
 	hex := fmt.Sprintf("#%02X%02X%02X", cur.R, cur.G, cur.B)
+	padX := float32(10)
+	if tok.Radii.Button >= theme.RadiusFull/2 {
+		padX = 12
+	}
 	trigger := ui.ButtonBase(c).
-		Height(34).
-		Padding(0, 10).
+		Height(32).
+		Padding(0, padX).
 		Gap(8).
-		Radius(tok.Radii.MD).
+		Radius(tok.Radii.Button).
 		Background(tok.FieldBg).
 		Border(1, tok.LineControl).
 		AlignItems(ui.Center).
 		Cursor(ui.CursorPointer).
 		Transition(motion.HoverColors())
 	trigger.Children(func() {
-		ui.Box(c).Size(16, 16).Radius(4).Background(cur).Border(1, tok.Ring).Shrink(0)
-		ui.Text(c, hex).Font(tok.Mono).FontSize(tok.Type.Small).TextColor(tok.TextPrimary).SingleLine()
+		ui.Box(c).Size(15, 15).Radius(8).Background(cur).Border(1, tok.Ring).Shrink(0)
+		ui.Text(c, hex).Font(tok.Mono).FontSize(tok.Type.Caption).TextColor(tok.TextPrimary).SingleLine()
 	})
 	if trigger.Clicked() && open != nil {
 		*open = !*open
@@ -285,20 +297,30 @@ func Upload(c *ui.Context, files *[]UploadFile, onPick func()) ui.Element {
 	return ui.Column(c).Gap(8).Children(func() {
 		zone := ui.ButtonBase(c).
 			FillWidth().
-			Padding(20, 16).
+			Padding(24, 20).
 			Radius(tok.Radii.LG).
-			Background(tok.Raised).
-			Border(1, tok.LineControl).
+			Background(tok.FillHover).
+			Border(1, tok.LineControlHover).
 			BorderStyle(ui.BorderDashed).
 			Center().
 			Cursor(ui.CursorPointer).
 			Transition(motion.HoverColors())
 		if zone.Hovered() {
-			zone.Background(tok.FillHoverSolid).Border(1, tok.LineControlHover)
+			zone.Border(1, tok.TextTertiary)
 		}
 		zone.Children(func() {
 			ui.Column(c).Center().Gap(6).Children(func() {
-				icons.View(c, icons.CloudUpload, 20, tok.TextSecondary)
+				art := ui.Box(c).
+					Size(40, 40).
+					Margin(0, 0, 4, 0).
+					Radius(tok.Radii.LG).
+					Background(tok.Raised).
+					Border(1, tok.LineSubtle).
+					Center()
+				theme.ApplyShadows(art, tok.Shadow.Card)
+				art.Children(func() {
+					icons.View(c, icons.CloudUpload, 20, tok.TextSecondary)
+				})
 				ui.Text(c, "点击选择或拖入文件").FontSize(tok.Type.Small).FontWeight(500).TextColor(tok.TextPrimary).SingleLine()
 				Caption(c, "支持 PNG、JPG、PDF，单个不超过 20 MB")
 			})

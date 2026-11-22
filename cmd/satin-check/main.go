@@ -1,5 +1,5 @@
-// cmd/satin-check 是面向 MyGo 原生界面的「AI 味七个根源」Go AST 静态检查器。
-// 用法：CGO_ENABLED=0 go run ./cmd/satin-check [-json] [目录...]
+// cmd/satin-check 是面向 MyGo 原生界面的「AI 味七个根源」与 Satin 规范 Go AST 静态检查器。
+// 用法：CGO_ENABLED=0 go run ./cmd/satin-check [-json] [目录或文件...]
 package main
 
 import (
@@ -38,10 +38,32 @@ var (
 		"往上翻会继续加载",
 		"可以一直往下写",
 	}
+	// 模板未改动占位符（防止评测或脚手架空跑假通过）
+	placeholderPhrases = []string{
+		"在这里实现页面",
+	}
 	// 英文全大写装饰眉题（如 "WORKSPACE / PROJECTS"、"YOUR AI COMPANION"）
 	eyebrowRe = regexp.MustCompile(`^[A-Z][A-Z0-9\s·/|,_-]{5,}$`)
 	// 魔法棒/装饰 emoji
 	aiEmojiRe = regexp.MustCompile(`[✨🚀🔥🎉💡🤖⭐🌟]`)
+	// 裸调 MyGo 预制外观控件（绕过 Satin 令牌/圆角/对比度/动效规范）
+	rawUIControls = map[string]string{
+		"Button":        "satin.Button",
+		"PrimaryButton": "satin.Button(..., ButtonPrimary)",
+		"AlertDialog":   "satin.Confirm",
+		"Dialog":        "satin.Dialog",
+		"Checkbox":      "satin.Checkbox",
+		"Switch":        "satin.Switch",
+		"Radio":         "satin.Radio",
+		"TextInput":     "satin.Input",
+		"TextArea":      "satin.TextArea",
+		"Select":        "satin.Select",
+		"Segmented":     "satin.Segmented",
+		"Tabs":          "satin.Tabs",
+		"Slider":        "satin.Slider",
+		"Card":          "satin.Card",
+		"Table":         "table.SimpleTable / table.DataGrid",
+	}
 )
 
 func main() {
@@ -55,7 +77,17 @@ func main() {
 
 	var all []Finding
 	for _, root := range targets {
-		findings, err := CheckDir(root)
+		info, err := os.Stat(root)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "satin-check: %v\n", err)
+			os.Exit(2)
+		}
+		var findings []Finding
+		if !info.IsDir() {
+			findings, err = CheckFile(root)
+		} else {
+			findings, err = CheckDir(root)
+		}
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "satin-check: %v\n", err)
 			os.Exit(2)
@@ -91,7 +123,7 @@ func main() {
 	}
 }
 
-// CheckDir 扫描目录内所有业务 Go 源码（自动跳过 *_gen.go、*_test.go、theme/ 令牌定义与 vendor/.git）。
+// CheckDir 扫描目录内所有业务 Go 源码（自动跳过 *_gen.go、*_test.go、theme/ 令牌定义与隐藏目录）。
 func CheckDir(root string) ([]Finding, error) {
 	var out []Finding
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
@@ -100,7 +132,10 @@ func CheckDir(root string) ([]Finding, error) {
 		}
 		if d.IsDir() {
 			name := d.Name()
-			if name == ".git" || name == "vendor" || name == "third_party" || name == "node_modules" || name == ".mygo" {
+			if name != "." && strings.HasPrefix(name, ".") {
+				return filepath.SkipDir
+			}
+			if name == "vendor" || name == "third_party" || name == "node_modules" {
 				return filepath.SkipDir
 			}
 			return nil
@@ -108,7 +143,6 @@ func CheckDir(root string) ([]Finding, error) {
 		if !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") || strings.HasSuffix(p, "_gen.go") {
 			return nil
 		}
-		// 跳过令牌库本身、检查器自身与代码生成器
 		norm := filepath.ToSlash(p)
 		if strings.Contains(norm, "/theme/") || strings.HasPrefix(norm, "theme/") ||
 			strings.Contains(norm, "/cmd/satin-check/") || strings.Contains(norm, "/cmd/satin-gen/") {
@@ -124,7 +158,7 @@ func CheckDir(root string) ([]Finding, error) {
 	return out, err
 }
 
-// CheckFile 解析单个 Go 源文件并执行全部 AI 味七个根源规则。
+// CheckFile 解析单个 Go 源文件并执行全部 AI 味七个根源与 Satin 规范规则。
 func CheckFile(path string) ([]Finding, error) {
 	src, err := os.ReadFile(path)
 	if err != nil {
@@ -154,8 +188,27 @@ func CheckSource(filename string, src []byte) ([]Finding, error) {
 		})
 	}
 
+	hasViewFn := false
+	hasThemeUse := false
+	hasSatinUse := false
+	var firstViewPos token.Pos
+
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch x := n.(type) {
+		case *ast.FuncDecl:
+			if x.Type != nil && x.Type.Params != nil {
+				for _, fld := range x.Type.Params.List {
+					if star, ok := fld.Type.(*ast.StarExpr); ok {
+						if sel, ok := star.X.(*ast.SelectorExpr); ok && sel.Sel.Name == "Context" {
+							hasViewFn = true
+							if firstViewPos == token.NoPos {
+								firstViewPos = x.Pos()
+							}
+						}
+					}
+				}
+			}
+
 		case *ast.CallExpr:
 			if sel, ok := x.Fun.(*ast.SelectorExpr); ok {
 				pkgIdent, _ := sel.X.(*ast.Ident)
@@ -164,6 +217,13 @@ func CheckSource(filename string, src []byte) ([]Finding, error) {
 					pkg = pkgIdent.Name
 				}
 				name := sel.Sel.Name
+
+				if pkg == "theme" && (name == "Apply" || name == "Of" || name == "With") {
+					hasThemeUse = true
+				}
+				if pkg == "satin" || pkg == "chat" || pkg == "table" || pkg == "recipes" || pkg == "avatars" {
+					hasSatinUse = true
+				}
 
 				// 1. 根源「假」：严禁调用 ui.Avatar 生成文字头像
 				if pkg == "ui" && name == "Avatar" {
@@ -178,9 +238,15 @@ func CheckSource(filename string, src []byte) ([]Finding, error) {
 					name == "FillGradient" || name == "FillConicGradient" || name == "FillRadialGradient" {
 					add(x.Pos(), "no-gradient", "noise", "error", "禁止堆叠渐变背景或描边，保持苹果克制纯色层级")
 				}
-				// 4. 根源「照搬」：避免裸用 ui.PrimaryButton / ui.AlertDialog 绕过 Satin 规范
-				if pkg == "ui" && (name == "PrimaryButton" || name == "AlertDialog") {
-					add(x.Pos(), "use-satin-component", "misfit", "warn", fmt.Sprintf("建议改用 satin 对应组件代替裸 ui.%s，保证圆角、对比度与动效统一", name))
+				// 4. 根源「照搬」：拦截裸用 MyGo 默认外观控件绕过 Satin 规范组件
+				if pkg == "ui" {
+					if repl, bad := rawUIControls[name]; bad {
+						sev := "warn"
+						if name == "PrimaryButton" || name == "AlertDialog" || name == "Table" || name == "Button" {
+							sev = "error"
+						}
+						add(x.Pos(), "use-satin-component", "misfit", sev, fmt.Sprintf("禁止裸用 ui.%s 绕过 Satin 规范，请改用 %s（确保胶囊圆角、字阶、对比度与动效一致）", name, repl))
+					}
 				}
 				// 5. 根源「只在理想条件下成立」：间距优先使用 4 的倍数或语义令牌
 				if name == "Gap" || name == "Padding" {
@@ -192,7 +258,15 @@ func CheckSource(filename string, src []byte) ([]Finding, error) {
 						}
 					}
 				}
-				// 6. 根源「生硬」：ElementTransition 仅做出入动效时提醒设置 Colors: true（避免误过渡位置）
+				// 6. 根源「照搬」：禁止随意写死超大字号绕过 Satin 字阶（28/22/17/15/14/13/12/11）
+				if name == "FontSize" && len(x.Args) == 1 {
+					if lit, ok := x.Args[0].(*ast.BasicLit); ok && (lit.Kind == token.INT || lit.Kind == token.FLOAT) {
+						if v, err := strconv.ParseFloat(lit.Value, 64); err == nil && v > 28 {
+							add(lit.Pos(), "type-scale", "misfit", "warn", fmt.Sprintf("字号 %g 超出 Satin 最大字阶 Display=28，请改用 satin.Display/H1/H2/H3 或 tok.Type.*", v))
+						}
+					}
+				}
+				// 7. 根源「生硬」：ElementTransition 仅做出入动效时提醒设置 Colors: true（避免误过渡位置）
 				if name == "Transition" && len(x.Args) == 1 {
 					if cl, ok := x.Args[0].(*ast.CompositeLit); ok {
 						hasColors := false
@@ -217,17 +291,23 @@ func CheckSource(filename string, src []byte) ([]Finding, error) {
 					return true
 				}
 				trimmed := strings.TrimSpace(s)
-				// 7. 根源「自说自话」：禁止 AI 废话与调试文案
+				// 8. 根源「假」：拦截未修改的模板占位文案
+				for _, ph := range placeholderPhrases {
+					if strings.Contains(trimmed, ph) {
+						add(x.Pos(), "no-placeholder-template", "fake", "error", fmt.Sprintf("仍包含未实现的模板占位文案 %q", ph))
+					}
+				}
+				// 9. 根源「自说自话」：禁止 AI 废话与调试文案
 				for _, bad := range selfTalkPhrases {
 					if strings.Contains(trimmed, bad) {
 						add(x.Pos(), "copy-self-talk", "self-talk", "error", fmt.Sprintf("发现自说自话/调试废话文案 %q，请删除", bad))
 					}
 				}
-				// 8. 根源「照搬」：禁止 AI 模板式全大写英文装饰眉题
+				// 10. 根源「照搬」：禁止 AI 模板式全大写英文装饰眉题
 				if len(trimmed) >= 8 && eyebrowRe.MatchString(trimmed) && strings.Contains(trimmed, " ") {
 					add(x.Pos(), "no-eyebrow-en", "misfit", "warn", fmt.Sprintf("疑似英文装饰眉题 %q，中文桌面产品请移除装饰性英文小标题", trimmed))
 				}
-				// 9. 根源「堆信号」：禁止装饰性 emoji
+				// 11. 根源「堆信号」：禁止装饰性 emoji
 				if aiEmojiRe.MatchString(trimmed) {
 					add(x.Pos(), "no-decorative-emoji", "noise", "error", fmt.Sprintf("界面文本包含装饰 emoji %q，请改用 icons.* 单色线性图标", trimmed))
 				}
@@ -235,6 +315,11 @@ func CheckSource(filename string, src []byte) ([]Finding, error) {
 		}
 		return true
 	})
+
+	// 12. 根源「只在理想条件下成立」：包含 UI 视图函数的业务文件必须接入 Satin 主题令牌（防止漏接浅/深主题）
+	if hasViewFn && !hasThemeUse && !hasSatinUse {
+		add(firstViewPos, "require-theme-apply", "ideal", "error", "UI 视图未调用 theme.Apply(c) / theme.Of(c) 且未使用 Satin 组件，无法统一字阶、圆角与浅/深主题")
+	}
 
 	return out, nil
 }

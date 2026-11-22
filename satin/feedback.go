@@ -40,17 +40,17 @@ func Banner(c *ui.Context, opts BannerOptions) ui.Element {
 
 	return ui.Row(c).
 		AlignItems(ui.Center).
-		Gap(tok.Space.GapStack).
-		Padding(10, 14).
-		Radius(tok.Radii.MD).
+		MinHeight(44).
+		Gap(10).
+		Padding(8, 10, 8, 14).
+		Radius(tok.Radii.LG).
 		Background(bg).
-		Border(1, tok.LineSubtle).
 		Transition(motion.SmallFade()).
 		Children(func() {
 			icons.View(c, ic, 16, fg)
 			ui.Column(c).Gap(2).Grow(1).Shrink(1).Children(func() {
 				if opts.Title != "" {
-					ui.Text(c, opts.Title).FontSize(tok.Type.Small).FontWeight(500).TextColor(tok.TextPrimary)
+					ui.Text(c, opts.Title).FontSize(tok.Type.Small).FontWeight(600).TextColor(tok.TextPrimary)
 				}
 				if opts.Message != "" {
 					ui.Text(c, opts.Message).FontSize(tok.Type.Caption).TextColor(tok.TextSecondary)
@@ -136,7 +136,7 @@ func Progress(c *ui.Context, value float32, opts ...ProgressOptions) ui.Element 
 	}
 	h := o.Height
 	if h <= 0 {
-		h = 6
+		h = 4
 	}
 	fillColor := tok.Accent
 	switch o.Tone {
@@ -150,7 +150,7 @@ func Progress(c *ui.Context, value float32, opts ...ProgressOptions) ui.Element 
 
 	row := ui.Row(c).AlignItems(ui.Center).Gap(tok.Space.GapInline)
 	row.Children(func() {
-		track := ui.Box(c).Height(h).Grow(1).Radius(h / 2).Background(tok.Sunken).Clip()
+		track := ui.Box(c).Height(h).Grow(1).Radius(h / 2).Background(tok.FillSubtle).Clip()
 		if o.Indeterminate {
 			p := track.Loop("sn-prog-ind", 1400*time.Millisecond, motion.EaseInOut)
 			track.Draw(func(pt *ui.Painter, r ui.Rect) {
@@ -215,6 +215,41 @@ func Skeleton(c *ui.Context, w, h, radius float32) ui.Element {
 		pt.Fill(ui.Rect{X: x, Y: r.Y, W: bandW, H: r.H}, shine, 0)
 	})
 	return el
+}
+
+// StatItem 单项数字指标定义（对齐 Web page.css .sn-stat：标签 13px 灰、数值 22px 半粗等宽、变化 12px 纯色文字无花胶囊）。
+type StatItem struct {
+	Label string
+	Value string
+	Delta string
+	Tone  Tone // ToneSuccess=涨(绿) ToneDanger=跌(红) ToneNeutral=平(灰)
+}
+
+// StatGroup 指标组面板（对齐 Web .sn-panel > .sn-stats：3~4 项指标合在一张干净白卡内自然分列，绝不碎成多张卡片或套花胶囊）。
+func StatGroup(c *ui.Context, items []StatItem) ui.Element {
+	tok := theme.Of(c)
+	return Card(c, CardOptions{Padding: 20}, func() {
+		ui.Row(c).FillWidth().Gap(24).Children(func() {
+			for _, it := range items {
+				ui.Column(c).Grow(1).Shrink(1).Gap(4).Children(func() {
+					ui.Text(c, it.Label).FontSize(tok.Type.Small).TextColor(tok.TextTertiary).SingleLine()
+					ui.Text(c, it.Value).FontSize(tok.Type.H1).FontWeight(600).FontFeatures("tnum").TextColor(tok.TextPrimary).SingleLine()
+					if it.Delta != "" {
+						deltaCol := tok.TextTertiary
+						switch it.Tone {
+						case ToneSuccess:
+							deltaCol = tok.SuccessText()
+						case ToneDanger:
+							deltaCol = tok.DangerText()
+						case ToneWarning:
+							deltaCol = tok.Warning
+						}
+						ui.Text(c, it.Delta).FontSize(tok.Type.Caption).FontFeatures("tnum").TextColor(deltaCol).SingleLine()
+					}
+				})
+			}
+		})
+	})
 }
 
 // NumFlow 数字变化平滑过渡组件（等宽数字 tnum，无抖动）。

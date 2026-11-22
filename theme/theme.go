@@ -40,24 +40,24 @@ const (
 	Radius10                       // 10px
 )
 
-// TypeScale Satin 字阶规范（04 号 §3）。
+// TypeScale Satin 字阶规范（严格对齐 Web base.css：28 / 22 / 17 / 15 / 14 / 13 / 12 / 11）。
 type TypeScale struct {
-	Display float32 // 36
-	H1      float32 // 28
-	H2      float32 // 20
-	H3      float32 // 16
+	Display float32 // 28
+	H1      float32 // 22
+	H2      float32 // 17
+	H3      float32 // 15
 	Body    float32 // 14
 	Small   float32 // 13
 	Caption float32 // 12
 	Micro   float32 // 11
 }
 
-// DefaultTypeScale 为 Satin 桌面标准字阶。
+// DefaultTypeScale 为 Satin 标准字阶（与 Web base.css 逐像素一致）。
 var DefaultTypeScale = TypeScale{
-	Display: 36,
-	H1:      28,
-	H2:      20,
-	H3:      16,
+	Display: 28,
+	H1:      22,
+	H2:      17,
+	H3:      15,
 	Body:    14,
 	Small:   13,
 	Caption: 12,

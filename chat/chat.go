@@ -105,31 +105,29 @@ func View(c *ui.Context, st *State, messages []Message, opts Options) ui.Element
 	}
 
 	return ui.Column(c).Fill().Background(tok.Raised).Children(func() {
-		// 1. 极简顶栏（绝无「在线」与调试条数）
+		// 1. 极简顶栏（对齐 Web content.css .sn-chat-hd：52px 高、透明无硬分割线、绝无「在线」与调试条数）
 		if opts.Title != "" || opts.OnNewChat != nil || opts.OnSessions != nil {
 			ui.Row(c).
 				FillWidth().
-				Height(48).
-				Padding(0, 14).
+				Height(52).
+				Padding(0, 12).
 				AlignItems(ui.Center).
 				Justify(ui.SpaceBetween).
-				BorderWidth(0, 0, 1, 0).
-				BorderColor(tok.LineSubtle).
 				Children(func() {
-					ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
+					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 						if opts.OnSessions != nil {
-							satin.IconButton(c, icons.PanelLeft, "会话列表", satin.IconButtonOptions{Size: satin.SizeSM, OnClick: opts.OnSessions})
+							satin.IconButton(c, icons.PanelLeft, "会话列表", satin.IconButtonOptions{OnClick: opts.OnSessions})
 						}
-					})
-					ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-						ui.Text(c, opts.Title).FontSize(tok.Type.Body).FontWeight(500).TextColor(tok.TextPrimary).SingleLine()
+						if opts.Title != "" {
+							ui.Text(c, opts.Title).FontSize(tok.Type.Body).FontWeight(600).TextColor(tok.TextPrimary).SingleLine()
+						}
 						if opts.Status != "" {
 							satin.Caption(c, "· "+opts.Status).SingleLine()
 						}
 					})
-					ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
+					ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
 						if opts.OnNewChat != nil {
-							satin.IconButton(c, icons.SquarePen, "新对话", satin.IconButtonOptions{Size: satin.SizeSM, OnClick: opts.OnNewChat})
+							satin.IconButton(c, icons.SquarePen, "新对话", satin.IconButtonOptions{OnClick: opts.OnNewChat})
 						}
 					})
 				})
@@ -161,35 +159,36 @@ func renderEmpty(c *ui.Context, st *State, opts Options) {
 	ui.Column(c).Grow(1).FillWidth().Center().Padding(24).Gap(16).Children(func() {
 		ui.Box(c).
 			Size(44, 44).
-			Radius(tok.Radii.LG).
-			Background(tok.FillSubtle).
 			Center().
 			Transition(motion.Stagger(0)).
 			Children(func() {
-				icons.View(c, icons.MessageSquare, 20, tok.TextSecondary)
+				icons.View(c, icons.MessageSquare, 36, tok.TextTertiary)
 			})
-		ui.Column(c).Center().Gap(4).Transition(motion.Stagger(1)).Children(func() {
-			satin.H2(c, title)
+		ui.Column(c).Center().Gap(6).Transition(motion.Stagger(1)).Children(func() {
+			ui.Text(c, title).FontSize(24).FontWeight(600).TextColor(tok.TextPrimary)
 			if opts.EmptyContext != "" {
-				satin.Caption(c, opts.EmptyContext)
+				satin.Secondary(c, opts.EmptyContext)
 			}
 		})
 		if len(opts.Suggestions) > 0 {
-			ui.Row(c).Wrap().Center().MaxWidth(580).Gap(8).Children(func() {
+			ui.Row(c).Wrap().Center().MaxWidth(560).Gap(8).Margin(8, 0, 0, 0).Children(func() {
 				for i, sug := range opts.Suggestions {
 					s := sug
 					btn := ui.ButtonBase(c).
-						Padding(9, 14).
-						Radius(tok.Radii.MD).
-						Background(tok.Canvas).
-						Border(1, tok.LineSubtle).
+						Height(34).
+						Padding(0, 14).
+						Center().
+						Radius(tok.Radii.Full).
+						Background(tok.FillSubtle).
 						Cursor(ui.CursorPointer).
 						Transition(motion.Stagger(i + 2))
+					fg := tok.TextSecondary
 					if btn.Hovered() {
-						btn.Background(tok.FillHoverSolid).Border(1, tok.LineControl)
+						btn.Background(tok.FillActive)
+						fg = tok.TextPrimary
 					}
 					btn.Children(func() {
-						ui.Text(c, s.Title).FontSize(tok.Type.Small).TextColor(tok.TextPrimary).SingleLine()
+						ui.Text(c, s.Title).FontSize(tok.Type.Small).TextColor(fg).SingleLine()
 					})
 					if btn.Clicked() {
 						st.Input = s.Prompt
@@ -205,11 +204,12 @@ func renderEmpty(c *ui.Context, st *State, opts Options) {
 
 func renderMessage(c *ui.Context, m Message, opts Options) {
 	tok := theme.Of(c)
-	ui.Box(c).FillWidth().Padding(8, 20).Children(func() {
-		ui.Box(c).MaxWidth(720).FillWidth().Margin(0).Children(func() {
+	// 外层 Column + AlignItems(ui.Center) 确保 760px 消息流在宽屏严格水平居中（对齐 Web content.css:286）
+	ui.Column(c).FillWidth().AlignItems(ui.Center).Padding(8, 20).Children(func() {
+		ui.Box(c).MaxWidth(760).FillWidth().Children(func() {
 			if m.Role == RoleUser {
 				ui.Row(c).FillWidth().Justify(ui.End).AlignItems(ui.End).Gap(8).Children(func() {
-					ui.Column(c).MaxWidthPercent(76).AlignItems(ui.End).Gap(6).Children(func() {
+					ui.Column(c).MaxWidthPercent(78).AlignItems(ui.End).Gap(6).Children(func() {
 						if len(m.Attachments) > 0 {
 							ui.Row(c).Wrap().Gap(6).Justify(ui.End).Children(func() {
 								for _, att := range m.Attachments {
@@ -220,16 +220,16 @@ func renderMessage(c *ui.Context, m Message, opts Options) {
 						}
 						if m.Content != "" {
 							ui.Box(c).
-								Padding(9, 14).
-								Radius(tok.Radii.LG).
-								Background(tok.Sunken).
+								Padding(10, 16).
+								Radius(20).
+								Background(tok.FillSubtle).
 								Children(func() {
-									ui.Text(c, m.Content).FontSize(tok.Type.Body).TextColor(tok.TextPrimary)
+									ui.Text(c, m.Content).FontSize(15).TextColor(tok.TextPrimary)
 								})
 						}
 					})
 					if opts.GroupChat && m.Sender != "" {
-						avatars.View(c, avatars.Options{Seed: m.Sender, Size: 26})
+						avatars.View(c, avatars.Options{Seed: m.Sender, Size: 24})
 					}
 				})
 				return
@@ -238,7 +238,7 @@ func renderMessage(c *ui.Context, m Message, opts Options) {
 			// 助手回复（左侧无多余外框，正文直铺，克制苹果质感）
 			ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(10).Children(func() {
 				if opts.GroupChat && m.Sender != "" {
-					avatars.View(c, avatars.Options{Seed: m.Sender, Size: 26})
+					avatars.View(c, avatars.Options{Seed: m.Sender, Size: 24})
 				}
 				ui.Column(c).Grow(1).Shrink(1).Gap(4).Children(func() {
 					if opts.GroupChat && m.Sender != "" {
@@ -246,9 +246,9 @@ func renderMessage(c *ui.Context, m Message, opts Options) {
 					}
 					if m.Thinking && m.Content == "" {
 						pulse := ui.Row(c).AlignItems(ui.Center).Gap(6)
-						alpha := 0.55 + 0.45*pulse.Loop("sn-think", 1200*time.Millisecond, ui.Bounce(motion.EaseInOut))
+						alpha := 0.45 + 0.55*pulse.Loop("sn-think", 1600*time.Millisecond, ui.Bounce(motion.EaseInOut))
 						pulse.Opacity(alpha).Children(func() {
-							ui.Text(c, "正在思考").FontSize(tok.Type.Small).TextColor(tok.TextSecondary).SingleLine()
+							ui.Text(c, "正在思考").FontSize(15).TextColor(tok.TextTertiary).SingleLine()
 						})
 					} else if m.Streaming {
 						markdown.Stream(c, m.Content)
@@ -277,16 +277,24 @@ func renderComposer(c *ui.Context, st *State, opts Options) {
 		}
 	}
 
-	ui.Box(c).FillWidth().Padding(10, 16, 14, 16).Children(func() {
-		ui.Column(c).
+	compBg := tok.Raised
+	if tok.Dark {
+		compBg = tok.Overlay // 对齐 Web content.css:360 深色模式浮起灰面
+	}
+	// 外层 Column + AlignItems(ui.Center) 确保 760px 大圆角输入框在宽屏严格水平居中
+	ui.Column(c).FillWidth().AlignItems(ui.Center).Padding(8, 20, 16, 20).Children(func() {
+		comp := ui.Column(c).
 			FillWidth().
 			MaxWidth(760).
-			Radius(tok.Radii.XL).
-			Background(tok.FieldBg).
+			Radius(24).
+			Background(compBg).
 			Border(1, tok.LineControl).
-			Padding(10, 12).
-			Gap(8).
-			Children(func() {
+			Padding(12, 14, 10, 14).
+			Gap(8)
+		if !tok.Dark {
+			comp = comp.Shadow(0, 8, 24, -10, ui.RGBA(0, 0, 0, 0.14))
+		}
+		comp.Children(func() {
 				// 顶部上下文栏
 				if opts.ContextLabel != "" {
 					ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
@@ -387,8 +395,8 @@ func renderSendStopButton(c *ui.Context, generating, canSend bool, onSend, onSto
 		Label(label).
 		Tooltip(label).
 		Disabled(!active).
-		Size(30, 30).
-		Radius(15).
+		Size(32, 32).
+		Radius(16).
 		Center().
 		Shrink(0).
 		Transition(motion.HoverColors())
@@ -396,7 +404,7 @@ func renderSendStopButton(c *ui.Context, generating, canSend bool, onSend, onSto
 	bg := tok.BtnPrimary
 	fg := tok.BtnOnPrimary
 	if !active {
-		bg = tok.Sunken
+		bg = tok.FillActive
 		fg = tok.TextDisabled
 		btn = btn.Cursor(ui.CursorNotAllowed)
 	} else {

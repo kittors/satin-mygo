@@ -61,21 +61,33 @@ type InputOptions struct {
 	OnChange    func(string)
 }
 
-// Input 单行文本输入框（基于 MyGo TextInputBase，支持中文输入法、键盘选区与平滑边框过渡）。
+// Input 单行文本输入框（对齐 Web form.css：MD=32/SM=28/LG=36，13px 字，圆角随按钮圆角默认胶囊）。
 func Input(c *ui.Context, value *string, opts ...InputOptions) ui.Element {
 	tok := theme.Of(c)
 	var o InputOptions
 	if len(opts) > 0 {
 		o = opts[0]
 	}
-	h := float32(34)
-	padX := float32(10)
-	fs := tok.Type.Body
+	isPill := tok.Radii.Button >= theme.RadiusFull/2
+	h := float32(32)
+	padX := float32(11)
+	if isPill {
+		padX = 14
+	}
+	fs := tok.Type.Small
+	rad := tok.Radii.Button
 	switch o.Size {
 	case SizeSM:
-		h, padX, fs = 28, 8, tok.Type.Small
+		h, padX, fs = 28, 9, tok.Type.Caption
+		if isPill {
+			padX = 12
+		}
+		rad = theme.InnerRadius(tok.Radii.Button, 2)
 	case SizeLG:
-		h, padX, fs = 40, 12, tok.Type.Body
+		h, padX, fs = 36, 12, tok.Type.Body
+		if isPill {
+			padX = 14
+		}
 	}
 
 	wrap := ui.Row(c).
@@ -83,7 +95,7 @@ func Input(c *ui.Context, value *string, opts ...InputOptions) ui.Element {
 		Gap(6).
 		Height(h).
 		Padding(0, padX).
-		Radius(tok.Radii.MD).
+		Radius(rad).
 		Background(tok.FieldBg).
 		Transition(motion.HoverColors())
 
@@ -200,10 +212,11 @@ func TextArea(c *ui.Context, value *string, opts ...TextAreaOptions) ui.Element 
 	if minH <= 0 {
 		minH = 88
 	}
+	rad := min(tok.Radii.Button, float32(12))
 	wrap := ui.Box(c).
 		MinHeight(minH).
-		Padding(8, 10).
-		Radius(tok.Radii.MD).
+		Padding(8, 12).
+		Radius(rad).
 		Background(tok.FieldBg).
 		Transition(motion.HoverColors())
 
@@ -212,7 +225,7 @@ func TextArea(c *ui.Context, value *string, opts ...TextAreaOptions) ui.Element 
 		ta = ui.TextAreaBase(c, value).
 			FillWidth().
 			MinHeight(minH - 16).
-			FontSize(tok.Type.Body).
+			FontSize(tok.Type.Small).
 			TextColor(tok.TextPrimary).
 			Placeholder(o.Placeholder).
 			PlaceholderColor(tok.TextDisabled).
@@ -242,15 +255,16 @@ func TextArea(c *ui.Context, value *string, opts ...TextAreaOptions) ui.Element 
 
 // NumberOptions 步进数字输入配置。
 type NumberOptions struct {
-	Min      float64
-	Max      float64
-	Step     float64
+	Min       float64
+	Max       float64
+	Step      float64
 	Precision int
-	Disabled bool
-	OnChange func(float64)
+	Unit      string // 可选单位后缀（如「件」「秒」）
+	Disabled  bool
+	OnChange  func(float64)
 }
 
-// NumberInput 紧凑步进器（左右减加按钮 + 居中 tnum 等宽数字，边界自动禁用）。
+// NumberInput 紧凑步进器（对齐 Web input.css .sn-stepper：36px 高、圆角随按钮圆角默认胶囊、等宽数字与可选单位）。
 func NumberInput(c *ui.Context, value *float64, opts ...NumberOptions) ui.Element {
 	tok := theme.Of(c)
 	var o NumberOptions
@@ -290,8 +304,9 @@ func NumberInput(c *ui.Context, value *float64, opts ...NumberOptions) ui.Elemen
 
 	return ui.Row(c).
 		AlignItems(ui.Center).
-		Height(32).
-		Radius(tok.Radii.MD).
+		Height(36).
+		Padding(2).
+		Radius(tok.Radii.Button).
 		Background(tok.FieldBg).
 		Border(1, tok.LineControl).
 		Shrink(0).
@@ -301,14 +316,17 @@ func NumberInput(c *ui.Context, value *float64, opts ...NumberOptions) ui.Elemen
 				Disabled: !canDec,
 				OnClick:  func() { setVal(cur - o.Step) },
 			})
-			ui.Box(c).MinWidth(44).Padding(0, 6).Center().Children(func() {
+			ui.Row(c).MinWidth(44).Padding(0, 4).AlignItems(ui.Baseline).Justify(ui.Center).Gap(3).Children(func() {
 				fmtStr := fmt.Sprintf("%%.%df", o.Precision)
 				ui.Textf(c, fmtStr, cur).
-					FontSize(tok.Type.Small).
+					FontSize(tok.Type.Body).
 					FontWeight(500).
 					FontFeatures("tnum").
 					TextColor(tok.TextPrimary).
 					SingleLine()
+				if o.Unit != "" {
+					ui.Text(c, o.Unit).FontSize(tok.Type.Caption).TextColor(tok.TextTertiary).SingleLine()
+				}
 			})
 			IconButton(c, icons.Plus, "增加", IconButtonOptions{
 				Size:     SizeSM,
@@ -367,12 +385,12 @@ func OTPInput(c *ui.Context, code *string, length int, onComplete ...func(string
 				}
 				cell := ui.Box(c).
 					Size(40, 44).
-					Radius(tok.Radii.MD).
+					Radius(min(tok.Radii.Button, float32(12))).
 					Background(tok.FieldBg).
-					Border(1.5, border).
+					Border(1, border).
 					Center()
 				cell.Children(func() {
-					ui.Text(c, ch).Font(tok.Mono).FontSize(tok.Type.H3).FontWeight(600).TextColor(tok.TextPrimary).SingleLine()
+					ui.Text(c, ch).Font(tok.Mono).FontSize(18).FontWeight(500).TextColor(tok.TextPrimary).SingleLine()
 				})
 			}
 		})

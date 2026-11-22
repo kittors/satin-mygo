@@ -8,8 +8,9 @@ import "github.com/egoist/mygo/ui"
 func view(c *ui.Context) {
 	ui.Avatar(c, "林", nil)
 	ui.Box(c).Background(ui.Hex("#7c3aed")).Padding(13).LinearGradient(ui.LinearGradient{})
-	ui.Text(c, "WORKSPACE / PROJECTS")
+	ui.Text(c, "WORKSPACE / PROJECTS").FontSize(40)
 	ui.Text(c, "这是对话的开始 ✨")
+	ui.Text(c, "在这里实现页面")
 	ui.PrimaryButton(c, "提交")
 }
 `)
@@ -18,14 +19,17 @@ func view(c *ui.Context) {
 		t.Fatal(err)
 	}
 	wantRules := map[string]bool{
-		"no-text-avatar":      false,
-		"no-hardcoded-color":  false,
-		"no-gradient":         false,
-		"no-eyebrow-en":       false,
-		"copy-self-talk":      false,
-		"no-decorative-emoji": false,
-		"use-satin-component": false,
-		"spacing-grid":        false,
+		"no-text-avatar":          false,
+		"no-hardcoded-color":      false,
+		"no-gradient":             false,
+		"no-eyebrow-en":           false,
+		"copy-self-talk":          false,
+		"no-decorative-emoji":     false,
+		"use-satin-component":     false,
+		"spacing-grid":            false,
+		"require-theme-apply":     false,
+		"no-placeholder-template": false,
+		"type-scale":              false,
 	}
 	for _, f := range findings {
 		if _, ok := wantRules[f.Rule]; ok {

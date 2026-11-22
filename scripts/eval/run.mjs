@@ -54,6 +54,13 @@ const TASKS = [
 fs.mkdirSync(BASE, { recursive: true });
 const GO_SUM = fs.readFileSync(path.join(ROOT, "go.sum"), "utf8");
 const SKILL_MD = fs.readFileSync(path.join(ROOT, "skills/satin-mygo/SKILL.md"), "utf8");
+const CHECK_BIN = path.join("/tmp/satin-mygo-eval/_bin/satin-check");
+fs.mkdirSync(path.dirname(CHECK_BIN), { recursive: true });
+spawnSync("go", ["build", "-o", CHECK_BIN, "./cmd/satin-check"], {
+  cwd: ROOT,
+  env: { ...process.env, CGO_ENABLED: "0" },
+  encoding: "utf8",
+});
 
 function prepare(model, cond, task) {
   const mSlug = model.replace(/[^\w.-]+/g, "_");
@@ -191,16 +198,19 @@ function runOne(model, cond, task) {
       fs.writeFileSync(path.join(dir, "_codex.log"), log);
       const ms = Date.now() - t0;
 
+      const pageSrc = fs.existsSync(path.join(dir, "page.go")) ? fs.readFileSync(path.join(dir, "page.go"), "utf8") : "";
+      const implemented = !pageSrc.includes("在这里实现页面") && pageSrc.split("\n").length > 25;
+
       // 评测后统一执行编译/渲染截图 + satin-check
       const testRes = spawnSync("go", ["test", "-p", "1", "-count=1", "./..."], {
         cwd: dir,
-        env: { ...process.env, CGO_ENABLED: "0" },
+        env: { ...process.env, CGO_ENABLED: "0", GOCACHE: path.join(dir, ".gocache") },
         encoding: "utf8",
         timeout: 60000,
       });
-      const buildOk = testRes.status === 0 && fs.existsSync(path.join(dir, "_shot_light.png")) && fs.existsSync(path.join(dir, "_shot_dark.png"));
+      const buildOk = implemented && testRes.status === 0 && fs.existsSync(path.join(dir, "_shot_light.png")) && fs.existsSync(path.join(dir, "_shot_dark.png"));
 
-      const chkRes = spawnSync("go", ["run", path.join(ROOT, "cmd/satin-check"), "-json", path.join(dir, "page.go")], {
+      const chkRes = spawnSync(CHECK_BIN, ["-json", path.join(dir, "page.go")], {
         cwd: ROOT,
         env: { ...process.env, CGO_ENABLED: "0" },
         encoding: "utf8",
@@ -218,12 +228,13 @@ function runOne(model, cond, task) {
         ms,
         timeout: timedOut,
         exitCode: code,
+        implemented,
         buildOk,
         testOut: ((testRes.stdout || "") + (testRes.stderr || "")).slice(0, 1200),
         check,
       };
       fs.writeFileSync(path.join(dir, "_done.json"), JSON.stringify(rec, null, 2));
-      console.log(`[${model}][${cond}][${task.id}] build=${buildOk ? "OK" : "FAIL"} check=${check.errors}E/${check.warnings}W (${(ms / 1000).toFixed(1)}s)`);
+      console.log(`[${model}][${cond}][${task.id}] impl=${implemented ? "Y" : "N"} build=${buildOk ? "OK" : "FAIL"} check=${check.errors}E/${check.warnings}W (${(ms / 1000).toFixed(1)}s)`);
       resolve(rec);
     });
   });

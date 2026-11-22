@@ -42,25 +42,35 @@ func Dot(c *ui.Context, tone Tone, size ...float32) ui.Element {
 	return ui.Box(c).Size(sz, sz).Radius(sz / 2).Background(dot).Shrink(0)
 }
 
-// BadgeOptions 徽标选项。
+// BadgeOptions 徽标选项（对齐 Web .sn-tag：默认中性淡灰底 + 6px 语义彩点，克制不花哨）。
 type BadgeOptions struct {
-	Tone Tone
-	Dot  bool
-	Icon icons.Def
+	Tone   Tone
+	Dot    bool
+	Tinted bool // 默认 false 使用 Satin 中性淡灰底；设为 true 时启用柔和语义色底
+	Icon   icons.Def
 }
 
-// Badge 状态徽标（单行不折行，等宽数字，颜色仅用于语义状态）。
+// Badge 状态徽标（对齐 Web data.css .sn-tag：高度 24px、胶囊圆角、单行不折行、默认中性底 + 6px 语义色点）。
 func Badge(c *ui.Context, text string, opts ...BadgeOptions) ui.Element {
 	tok := theme.Of(c)
 	var o BadgeOptions
 	if len(opts) > 0 {
 		o = opts[0]
 	}
-	bg, fg, dot := toneColors(tok, o.Tone)
+	bg, fg, dot := tok.FillSubtle, tok.TextSecondary, tok.TextTertiary
+	if o.Tinted {
+		bg, fg, dot = toneColors(tok, o.Tone)
+	} else {
+		_, _, dot = toneColors(tok, o.Tone)
+		if !o.Dot && o.Tone != ToneNeutral {
+			bg, fg, dot = toneColors(tok, o.Tone)
+		}
+	}
 	return ui.Row(c).
 		AlignItems(ui.Center).
-		Gap(5).
-		Padding(3, 8).
+		Height(24).
+		Gap(6).
+		Padding(0, 8).
 		Radius(tok.Radii.Full).
 		Background(bg).
 		Shrink(0).
@@ -81,24 +91,31 @@ type TagOptions struct {
 	OnRemove  func()
 }
 
-// Tag 紧凑标签（4px 圆角，单行不折行，支持移除按钮）。
+// Tag 紧凑标签（对齐 Web .sn-chip.sn-tag：24px 高、胶囊圆角、中性柔和底，单行不折行）。
 func Tag(c *ui.Context, text string, opts ...TagOptions) ui.Element {
 	tok := theme.Of(c)
 	var o TagOptions
 	if len(opts) > 0 {
 		o = opts[0]
 	}
-	bg, fg, _ := toneColors(tok, o.Tone)
+	bg, fg := tok.FillSubtle, tok.TextSecondary
+	if o.Tone != ToneNeutral {
+		bg, fg, _ = toneColors(tok, o.Tone)
+	}
+	padR := float32(8)
+	if o.Removable {
+		padR = 4
+	}
 	return ui.Row(c).
 		AlignItems(ui.Center).
+		Height(24).
 		Gap(4).
-		Padding(3, 8).
-		Radius(tok.Radii.XS).
+		Padding(0, padR, 0, 10).
+		Radius(tok.Radii.Full).
 		Background(bg).
-		Border(1, tok.LineSubtle).
 		Shrink(0).
 		Children(func() {
-			ui.Text(c, text).FontSize(tok.Type.Caption).TextColor(fg).SingleLine()
+			ui.Text(c, text).FontSize(tok.Type.Caption).FontWeight(500).TextColor(fg).SingleLine()
 			if o.Removable {
 				rm := ui.ButtonBase(c).
 					Label("移除 " + text).
@@ -107,11 +124,13 @@ func Tag(c *ui.Context, text string, opts ...TagOptions) ui.Element {
 					Center().
 					Cursor(ui.CursorPointer).
 					Transition(motion.HoverColors())
+				rmFg := tok.TextTertiary
 				if rm.Hovered() {
-					rm.Background(tok.FillHover)
+					rm.Background(tok.BtnGhostActive)
+					rmFg = tok.TextPrimary
 				}
 				rm.Children(func() {
-					icons.View(c, icons.X, 11, fg)
+					icons.View(c, icons.X, 10, rmFg)
 				})
 				if rm.Clicked() && o.OnRemove != nil {
 					o.OnRemove()
@@ -120,29 +139,32 @@ func Tag(c *ui.Context, text string, opts ...TagOptions) ui.Element {
 		})
 }
 
-// Chip 可切换的筛选芯片（选中切换墨色反白，单行不折行）。
+// Chip 可切换的筛选芯片（对齐 Web buttons.css .sn-chip：28px 高胶囊，选中切为柔和深灰底 FillActive + 对勾）。
 func Chip(c *ui.Context, label string, selected *bool, icon ...icons.Def) ui.Element {
 	tok := theme.Of(c)
 	on := selected != nil && *selected
 	b := ui.ButtonBase(c).
-		Padding(5, 11).
-		Gap(5).
+		Height(28).
+		Padding(0, 12).
+		AlignItems(ui.Center).
+		Gap(6).
 		Radius(tok.Radii.Full).
+		Shrink(0).
 		Cursor(ui.CursorPointer).
 		Transition(motion.HoverColors())
 
-	bg, fg, border := tok.BtnOutline, tok.TextPrimary, tok.BtnOutlineLine
+	bg, fg, border := ui.Transparent, tok.TextSecondary, tok.BtnOutlineLine
 	if on {
-		bg, fg, border = tok.Accent, tok.TextOnAccent, ui.Transparent
+		bg, fg, border = tok.BtnSoftActive, tok.TextPrimary, ui.Transparent
 		if b.Hovered() {
-			bg = tok.BtnPrimaryHover
+			bg = tok.FillActive
 		}
 	} else {
 		if b.Hovered() {
-			bg, border = tok.BtnOutlineHover, tok.BtnOutlineLineHover
+			bg, fg = tok.BtnGhostHover, tok.TextPrimary
 		}
 		if b.Pressed() {
-			bg = tok.BtnOutlineActive
+			bg = tok.BtnGhostActive
 		}
 	}
 	scale := motion.PressScale(b, b.Pressed(), theme.PressScaleText)
@@ -151,10 +173,14 @@ func Chip(c *ui.Context, label string, selected *bool, icon ...icons.Def) ui.Ele
 		b.Border(1, border)
 	}
 	b.Children(func() {
-		if len(icon) > 0 && icon[0] != "" {
-			icons.View(c, icon[0], 13, fg)
+		if on {
+			ic := icons.Check
+			if len(icon) > 0 && icon[0] != "" {
+				ic = icon[0]
+			}
+			icons.View(c, ic, 14, fg)
 		}
-		ui.Text(c, label).FontSize(tok.Type.Small).FontWeight(500).TextColor(fg).SingleLine()
+		ui.Text(c, label).FontSize(tok.Type.Small).FontWeight(400).TextColor(fg).SingleLine()
 	})
 	if b.Clicked() && selected != nil {
 		*selected = !*selected

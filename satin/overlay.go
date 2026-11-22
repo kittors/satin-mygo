@@ -256,14 +256,17 @@ func MenuButton(c *ui.Context, label string, open *bool, items []MenuItemDef, op
 	if len(opts) > 0 {
 		bo = opts[0]
 	}
-	padY, padX, fs, icSz, minH := buttonMetrics(bo.Size, tok)
+	padX, fs, icSz, height, rad := buttonMetrics(bo.Size, tok)
 	bg, fg, border := buttonColors(tok, bo.Variant, parts.Trigger.Hovered(), parts.Trigger.Pressed(), bo.Disabled)
 	parts.Trigger.
-		Padding(padY, padX).
-		MinHeight(minH).
+		Height(height).
+		Padding(0, padX).
+		AlignItems(ui.Center).
+		Justify(ui.Center).
 		Gap(6).
-		Radius(tok.Radii.Button).
+		Radius(rad).
 		Background(bg).
+		Shrink(0).
 		Cursor(ui.CursorPointer).
 		Transition(motion.HoverColors())
 	if border.A > 0 {
@@ -478,34 +481,53 @@ func CmdK(c *ui.Context, open *bool, query *string, items []CmdItem) ui.Element 
 	})
 }
 
-// ToastCard 渲染独立轻提示胶囊（可用于自定义通知栈或状态预览）。
+// ToastCard 渲染独立轻提示卡片（对齐 Web feedback.css .sn-toast-in：40px 高、12px 圆角、深底高对比语义色、带柔和底的动作按钮）。
 func ToastCard(c *ui.Context, tone Tone, message string, actionLabel string, onAction func()) ui.Element {
 	tok := theme.Of(c)
 	ic := icons.Info
-	icCol := tok.TooltipFg
+	icCol := ui.RGBA(255, 255, 255, 0.72)
 	switch tone {
 	case ToneSuccess:
-		ic, icCol = icons.CircleCheck, tok.Success
+		ic, icCol = icons.CircleCheck, ui.Hex("#30d158")
 	case ToneWarning:
-		ic, icCol = icons.TriangleAlert, tok.Warning
+		ic, icCol = icons.TriangleAlert, ui.Hex("#ffd60a")
 	case ToneDanger:
-		ic, icCol = icons.CircleAlert, tok.Danger
+		ic, icCol = icons.CircleAlert, ui.Hex("#ff6961")
+	}
+	padR := float32(14)
+	if actionLabel != "" {
+		padR = 6
 	}
 	el := ui.Row(c).
+		Height(40).
 		AlignItems(ui.Center).
-		Gap(8).
-		Padding(9, 14).
-		Radius(tok.Radii.Full).
+		Gap(10).
+		Padding(0, padR, 0, 12).
+		Radius(tok.Radii.LG).
 		Background(tok.TooltipBg).
+		Shrink(0).
 		Transition(motion.SmallFade())
-	theme.ApplyShadows(el, tok.Shadow.E1)
+	if tok.Dark {
+		el = el.Border(1, ui.RGBA(255, 255, 255, 0.09))
+	}
+	el = el.Shadow(0, 10, 26, 0, ui.RGBA(0, 0, 0, 0.18)).Shadow(0, 2, 6, 0, ui.RGBA(0, 0, 0, 0.08))
 	el.Children(func() {
-		icons.View(c, ic, 15, icCol)
-		ui.Text(c, message).FontSize(tok.Type.Small).TextColor(tok.TooltipFg).SingleLine()
+		icons.View(c, ic, 16, icCol)
+		ui.Text(c, message).FontSize(tok.Type.Small).FontWeight(500).TextColor(tok.TooltipFg).SingleLine()
 		if actionLabel != "" {
-			b := ui.ButtonBase(c).Padding(2, 6).Radius(tok.Radii.XS).Cursor(ui.CursorPointer)
+			b := ui.ButtonBase(c).
+				Height(28).
+				Padding(0, 10).
+				Center().
+				Radius(tok.Radii.MD).
+				Background(ui.RGBA(255, 255, 255, 0.11)).
+				Cursor(ui.CursorPointer).
+				Transition(motion.HoverColors())
+			if b.Hovered() {
+				b = b.Background(ui.RGBA(255, 255, 255, 0.18))
+			}
 			b.Children(func() {
-				ui.Text(c, actionLabel).FontSize(tok.Type.Small).FontWeight(500).TextColor(tok.TooltipFg).SingleLine()
+				ui.Text(c, actionLabel).FontSize(tok.Type.Small).FontWeight(600).TextColor(tok.TooltipFg).SingleLine()
 			})
 			if b.Clicked() && onAction != nil {
 				onAction()
@@ -515,47 +537,55 @@ func ToastCard(c *ui.Context, tone Tone, message string, actionLabel string, onA
 	return el
 }
 
-// NotifyCard 渲染右上角通知卡片（支持标题、正文、时间戳、操作与关闭按钮）。
+// NotifyCard 渲染右上角通知卡片（对齐 Web feedback.css .sn-notif：360px 宽、32×32 图标底块、整齐标题时间行）。
 func NotifyCard(c *ui.Context, tone Tone, title, message, timeText string, onClose func()) ui.Element {
 	tok := theme.Of(c)
-	_, fg, _ := toneColors(tok, tone)
 	ic := icons.Bell
+	icCol := tok.TextSecondary
 	switch tone {
 	case ToneSuccess:
-		ic = icons.CircleCheck
+		ic, icCol = icons.CircleCheck, tok.SuccessText()
 	case ToneWarning:
-		ic = icons.TriangleAlert
+		ic, icCol = icons.TriangleAlert, tok.Warning
 	case ToneDanger:
-		ic = icons.CircleAlert
+		ic, icCol = icons.CircleAlert, tok.DangerText()
 	}
 	el := ui.Row(c).
-		Width(320).
+		Width(360).
 		AlignItems(ui.Start).
-		Gap(10).
-		Padding(12, 14).
+		Gap(12).
+		Padding(12, 14, 12, 12).
 		Radius(tok.Radii.LG).
 		Background(tok.Overlay).
 		Border(1, tok.CardLine).
 		Transition(motion.SmallFade())
-	theme.ApplyShadows(el, tok.Shadow.E1)
+	el = el.Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.10))
 	el.Children(func() {
-		ui.Box(c).Margin(2, 0, 0, 0).Children(func() {
-			icons.View(c, ic, 16, fg)
-		})
-		ui.Column(c).Gap(3).Grow(1).Shrink(1).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Children(func() {
-				ui.Text(c, title).FontSize(tok.Type.Small).FontWeight(500).TextColor(tok.TextPrimary).SingleLine()
-				if timeText != "" {
-					Micro(c, timeText)
-				}
+		ui.Box(c).
+			Size(32, 32).
+			Radius(tok.Radii.MD).
+			Background(tok.FillSubtle).
+			Center().
+			Shrink(0).
+			Children(func() {
+				icons.View(c, ic, 16, icCol)
+			})
+		ui.Column(c).Gap(2).Grow(1).Shrink(1).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Children(func() {
+				ui.Text(c, title).FontSize(tok.Type.Small).FontWeight(600).TextColor(tok.TextPrimary).SingleLine().Grow(1).Shrink(1)
+				ui.Row(c).AlignItems(ui.Center).Gap(4).Shrink(0).Children(func() {
+					if timeText != "" {
+						Caption(c, timeText).SingleLine()
+					}
+					if onClose != nil {
+						IconButton(c, icons.X, "关闭通知", IconButtonOptions{Size: SizeSM, OnClick: onClose})
+					}
+				})
 			})
 			if message != "" {
-				Caption(c, message)
+				Secondary(c, message)
 			}
 		})
-		if onClose != nil {
-			IconButton(c, icons.X, "关闭通知", IconButtonOptions{Size: SizeSM, OnClick: onClose})
-		}
 	})
 	return el
 }

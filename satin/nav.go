@@ -9,15 +9,13 @@ import (
 	"github.com/kittors/satin-mygo/theme"
 )
 
-// Tabs 横排标签页（基于 TabsBase，支持方向键切换；严格遵守 nav-selected：横排选中前后字重恒定 500 不跳动）。
+// Tabs 横排标签页（对齐 Web data.css .sn-tabs：40px 高、20px 间距、13px 字重恒定 500、下划线精确贴齐文字宽）。
 func Tabs(c *ui.Context, selected *int, labels ...string) ui.Element {
 	tok := theme.Of(c)
 	parts := ui.TabsBase(c, selected, len(labels))
 	parts.List.
 		Row().
-		Gap(2).
-		BorderWidth(0, 0, 1, 0).
-		BorderColor(tok.LineSubtle).
+		Gap(20).
 		Children(func() {
 			cur := 0
 			if selected != nil {
@@ -27,29 +25,29 @@ func Tabs(c *ui.Context, selected *int, labels ...string) ui.Element {
 				on := i == cur
 				tab := parts.Tab(i).
 					Column().
+					Height(40).
+					Justify(ui.Center).
 					AlignItems(ui.Center).
-					Padding(8, 12).
 					Cursor(ui.CursorPointer).
 					Transition(motion.HoverColors())
-				fg := tok.TextSecondary
+				fg := tok.TextTertiary
 				if on {
 					fg = tok.TextPrimary
 				} else if tab.Hovered() {
-					fg = tok.TextPrimary
+					fg = tok.TextSecondary
 				}
 				tab.Children(func() {
-					ui.Text(c, lbl).FontSize(tok.Type.Body).FontWeight(500).TextColor(fg).SingleLine()
-					indH := float32(2)
+					ui.Text(c, lbl).FontSize(tok.Type.Small).FontWeight(500).TextColor(fg).SingleLine()
 					indColor := ui.Transparent
 					if on {
 						indColor = tok.Accent
 					}
 					ui.Box(c).
-						Height(indH).
+						Height(2).
 						FillWidth().
 						Radius(1).
 						Background(indColor).
-						Absolute().Left(8).Right(8).Bottom(0)
+						Absolute().Left(0).Right(0).Bottom(0)
 				})
 			}
 		})
@@ -107,10 +105,11 @@ func Sidebar(c *ui.Context, width float32, active *string, sections []SidebarSec
 								on := it.ID == cur
 								btn := ui.ButtonBase(c).
 									FillWidth().
+									Height(32).
 									Justify(ui.SpaceBetween).
 									AlignItems(ui.Center).
-									Padding(7, 10).
-									Gap(8).
+									Padding(0, 12).
+									Gap(10).
 									Radius(tok.Radii.MD).
 									Cursor(ui.CursorPointer).
 									Transition(motion.HoverColors())
@@ -119,29 +118,33 @@ func Sidebar(c *ui.Context, width float32, active *string, sections []SidebarSec
 								fg := tok.TextSecondary
 								weight := 400
 								if on {
-									bg = tok.Raised
-									if tok.Dark {
-										bg = tok.FillActive
-									}
+									bg = tok.FillActive
 									fg = tok.TextPrimary
 									weight = 500
 								} else if btn.Hovered() {
-									bg = tok.FillHover
+									bg = tok.BtnGhostHover
 									fg = tok.TextPrimary
 								}
 								btn = btn.Background(bg)
-								if on && !tok.Dark {
-									theme.ApplyShadows(btn, tok.Shadow.Card)
-								}
 								btn.Children(func() {
-									ui.Row(c).AlignItems(ui.Center).Gap(8).Grow(1).Shrink(1).Children(func() {
+									ui.Row(c).AlignItems(ui.Center).Gap(10).Grow(1).Shrink(1).Children(func() {
 										if it.Icon != "" {
-											icons.View(c, it.Icon, 15, fg)
+											icons.View(c, it.Icon, 16, fg)
 										}
 										ui.Text(c, it.Label).FontSize(tok.Type.Small).FontWeight(weight).TextColor(fg).SingleLine()
 									})
 									if it.Badge != "" {
-										ui.Text(c, it.Badge).FontSize(tok.Type.Micro).FontFeatures("tnum").TextColor(tok.TextTertiary).SingleLine()
+										ui.Box(c).
+											MinWidth(18).
+											Height(18).
+											Padding(0, 6).
+											Radius(9).
+											Background(tok.FillActive).
+											Center().
+											Shrink(0).
+											Children(func() {
+												ui.Text(c, it.Badge).FontSize(tok.Type.Micro).FontWeight(600).FontFeatures("tnum").TextColor(tok.TextPrimary).SingleLine()
+											})
 									}
 								})
 								if btn.Clicked() && active != nil {
@@ -212,16 +215,15 @@ func Pagination(c *ui.Context, page *int, totalPages int) ui.Element {
 	}
 
 	pages := paginationNumbers(cur, totalPages)
-	return ui.Row(c).AlignItems(ui.Center).Gap(4).Shrink(0).Children(func() {
+	return ui.Row(c).AlignItems(ui.Center).Gap(2).Shrink(0).Children(func() {
 		IconButton(c, icons.ChevronLeft, "上一页", IconButtonOptions{
-			Variant:  ButtonOutline,
 			Size:     SizeSM,
 			Disabled: cur <= 1,
 			OnClick:  func() { setPage(cur - 1) },
 		})
 		for _, p := range pages {
 			if p == -1 {
-				ui.Box(c).Size(26, 26).Center().Children(func() {
+				ui.Box(c).Size(32, 32).Center().Children(func() {
 					Caption(c, "…")
 				})
 				continue
@@ -229,32 +231,76 @@ func Pagination(c *ui.Context, page *int, totalPages int) ui.Element {
 			num := p
 			on := num == cur
 			b := ui.ButtonBase(c).
-				MinWidth(28).
-				Height(28).
+				MinWidth(32).
+				Height(32).
 				Padding(0, 6).
 				Center().
-				Radius(tok.Radii.SM).
+				Radius(tok.Radii.Button).
 				Cursor(ui.CursorPointer).
 				Transition(motion.HoverColors())
 			bg, fg := ui.Transparent, tok.TextSecondary
 			if on {
 				bg, fg = tok.Accent, tok.TextOnAccent
 			} else if b.Hovered() {
-				bg, fg = tok.FillHover, tok.TextPrimary
+				bg, fg = tok.BtnGhostHover, tok.TextPrimary
 			}
 			b.Background(bg).Children(func() {
-				ui.Text(c, fmt.Sprint(num)).FontSize(tok.Type.Caption).FontWeight(500).FontFeatures("tnum").TextColor(fg).SingleLine()
+				ui.Text(c, fmt.Sprint(num)).FontSize(tok.Type.Small).FontWeight(500).FontFeatures("tnum").TextColor(fg).SingleLine()
 			})
 			if b.Clicked() {
 				setPage(num)
 			}
 		}
 		IconButton(c, icons.ChevronRight, "下一页", IconButtonOptions{
-			Variant:  ButtonOutline,
 			Size:     SizeSM,
 			Disabled: cur >= totalPages,
 			OnClick:  func() { setPage(cur + 1) },
 		})
+	})
+}
+
+// Steps 水平编号步骤条（对齐 Web data.css .sn-steps：22×22 编号圆圈 + 2px 进度连接线，已完成实心主色、当前描边、未完成浅灰）。
+func Steps(c *ui.Context, current int, labels ...string) ui.Element {
+	tok := theme.Of(c)
+	return ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+		for i, lbl := range labels {
+			done := i < current
+			cur := i == current
+
+			circleBg := ui.Transparent
+			circleBorder := tok.LineControlHover
+			numFg := tok.TextTertiary
+			txtFg := tok.TextTertiary
+			if done {
+				circleBg = tok.Accent
+				circleBorder = tok.Accent
+				numFg = tok.TextOnAccent
+				txtFg = tok.TextSecondary
+			} else if cur {
+				circleBorder = tok.TextPrimary
+				numFg = tok.TextPrimary
+				txtFg = tok.TextPrimary
+			}
+
+			ui.Row(c).AlignItems(ui.Center).Gap(8).Shrink(0).Children(func() {
+				cBox := ui.Box(c).Size(22, 22).Radius(11).Background(circleBg).Center().Shrink(0)
+				if !done {
+					cBox = cBox.Border(1.5, circleBorder)
+				}
+				cBox.Children(func() {
+					ui.Text(c, fmt.Sprint(i+1)).FontSize(tok.Type.Micro).FontWeight(600).FontFeatures("tnum").TextColor(numFg).SingleLine()
+				})
+				ui.Text(c, lbl).FontSize(tok.Type.Small).FontWeight(500).TextColor(txtFg).SingleLine()
+			})
+
+			if i < len(labels)-1 {
+				lineCol := tok.LineSubtle
+				if i < current {
+					lineCol = tok.Accent
+				}
+				ui.Box(c).Grow(1).Shrink(1).MinWidth(16).Height(2).Margin(0, 12).Radius(1).Background(lineCol)
+			}
+		}
 	})
 }
 

@@ -32,33 +32,40 @@ type ButtonOptions struct {
 	OnClick  func()
 }
 
-func buttonMetrics(s Size, tok *theme.Tokens) (padY, padX, fontSize, iconSize, minH float32) {
+func buttonMetrics(s Size, tok *theme.Tokens) (padX, fontSize, iconSize, height, radius float32) {
 	switch s {
 	case SizeSM:
-		return 5, 11, tok.Type.Caption, 13, 28
+		return 10, tok.Type.Caption, 14, 28, theme.InnerRadius(tok.Radii.Button, 2)
 	case SizeLG:
-		return 10, 18, tok.Type.Body, 16, 40
+		r := tok.Radii.Button
+		if r < theme.RadiusFull/2 {
+			r += 2
+		}
+		return 16, tok.Type.Body, 16, 40, r
 	default:
-		return 7, 14, tok.Type.Small, 14, 34
+		return 12, tok.Type.Small, 15, 32, tok.Radii.Button
 	}
 }
 
-// Button 构建 Satin 标准按钮（默认胶囊圆角，随主题 Radius 档切换，支持 0.97 按下微缩与平滑颜色过渡）。
+// Button 构建 Satin 标准按钮（严格对齐 Web buttons.css：SM=28/MD=32/LG=40，默认胶囊圆角，按下缩 0.97）。
 func Button(c *ui.Context, label string, opts ...ButtonOptions) ui.Element {
 	tok := theme.Of(c)
 	var o ButtonOptions
 	if len(opts) > 0 {
 		o = opts[0]
 	}
-	padY, padX, fontSize, iconSize, minH := buttonMetrics(o.Size, tok)
+	padX, fontSize, iconSize, height, radius := buttonMetrics(o.Size, tok)
 	disabled := o.Disabled || o.Loading
 
 	b := ui.ButtonBase(c).
 		Disabled(disabled).
-		Padding(padY, padX).
-		MinHeight(minH).
-		Gap(tok.Space.GapTight + 2).
-		Radius(tok.Radii.Button).
+		Height(height).
+		Padding(0, padX).
+		AlignItems(ui.Center).
+		Justify(ui.Center).
+		Gap(6).
+		Radius(radius).
+		Shrink(0).
 		Transition(motion.HoverColors())
 	if o.Full {
 		b = b.FillWidth()
@@ -78,8 +85,11 @@ func Button(c *ui.Context, label string, opts ...ButtonOptions) ui.Element {
 	if border.A > 0 {
 		b = b.Border(1, border)
 	}
+	if o.Variant == ButtonOutline && !disabled && !tok.Dark {
+		b = b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+	}
 	if disabled {
-		b = b.Opacity(0.55)
+		b = b.Opacity(0.4)
 	}
 
 	b.Children(func() {
@@ -122,11 +132,11 @@ func buttonColors(tok *theme.Tokens, v ButtonVariant, hover, pressed, disabled b
 			bg = tok.BtnSoftHover
 		}
 	case ButtonGhost:
-		bg, fg = ui.Transparent, tok.TextPrimary
+		bg, fg = ui.Transparent, tok.TextSecondary
 		if pressed {
-			bg = tok.BtnGhostActive
+			bg, fg = tok.BtnGhostActive, tok.TextPrimary
 		} else if hover {
-			bg = tok.BtnGhostHover
+			bg, fg = tok.BtnGhostHover, tok.TextPrimary
 		}
 	case ButtonDanger:
 		bg, fg = tok.BtnDanger, ui.RGB(255, 255, 255)
@@ -161,6 +171,7 @@ func buttonColors(tok *theme.Tokens, v ButtonVariant, hover, pressed, disabled b
 type IconButtonOptions struct {
 	Variant  ButtonVariant
 	Outlined bool // 设为 true 时启用带描边的次要按钮样式
+	Round    bool // 设为 true 时强制正圆形（如音频播放/发送键）
 	Size     Size
 	Disabled bool
 	Loading  bool
@@ -169,7 +180,7 @@ type IconButtonOptions struct {
 	OnClick  func()
 }
 
-// IconButton 正方形单色图标按钮（必须提供无障碍 label，按下缩至 0.92，默认透明幽灵态）。
+// IconButton 正方形单色图标按钮（对齐 Web .sn-ibtn：MD=32/SM=28，圆角跟随主题按钮圆角，按下缩 0.92）。
 func IconButton(c *ui.Context, icon icons.Def, label string, opts ...IconButtonOptions) ui.Element {
 	tok := theme.Of(c)
 	var o IconButtonOptions
@@ -181,11 +192,16 @@ func IconButton(c *ui.Context, icon icons.Def, label string, opts ...IconButtonO
 		variant = ButtonGhost
 	}
 	boxSz, icSz := float32(32), float32(16)
+	rad := tok.Radii.Button
 	switch o.Size {
 	case SizeSM:
-		boxSz, icSz = 26, 14
+		boxSz, icSz = 28, 15
+		rad = theme.InnerRadius(tok.Radii.Button, 2)
 	case SizeLG:
 		boxSz, icSz = 38, 18
+	}
+	if o.Round {
+		rad = boxSz / 2
 	}
 	disabled := o.Disabled || o.Loading
 
@@ -194,7 +210,8 @@ func IconButton(c *ui.Context, icon icons.Def, label string, opts ...IconButtonO
 		Disabled(disabled).
 		Size(boxSz, boxSz).
 		Center().
-		Radius(tok.Radii.MD).
+		Shrink(0).
+		Radius(rad).
 		Transition(motion.HoverColors())
 
 	tip := o.Tooltip

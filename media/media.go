@@ -97,6 +97,7 @@ func AudioPlayer(c *ui.Context, title string, st *PlayerState) ui.Element {
 			}
 			satin.IconButton(c, playIcon, playLabel, satin.IconButtonOptions{
 				Variant: satin.ButtonPrimary,
+				Round:   true,
 				OnClick: func() { st.Playing = !st.Playing },
 			})
 
