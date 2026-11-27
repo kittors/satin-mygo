@@ -1,6 +1,8 @@
 package satin
 
 import (
+	"time"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/kittors/satin-mygo/icons"
 	"github.com/kittors/satin-mygo/motion"
@@ -47,7 +49,9 @@ func buttonMetrics(s Size, tok *theme.Tokens) (padX, fontSize, iconSize, height,
 	}
 }
 
-// Button 构建 Satin 标准按钮（严格对齐 Web buttons.css：SM=28/MD=32/LG=40，默认胶囊圆角，按下缩 0.97）。
+// Button 构建 Satin 标准按钮（严格对齐 Satin buttons.css：
+// SM=28/MD=32/LG=40，默认胶囊圆角，颜色与浮影 120ms EaseOut 平滑过渡，
+// 悬停前置图标微放 1.06×、后置图标右移 2.5px（160ms EaseOut），按下缩 0.97）。
 func Button(c *ui.Context, label string, opts ...ButtonOptions) ui.Element {
 	tok := theme.Of(c)
 	var o ButtonOptions
@@ -66,7 +70,7 @@ func Button(c *ui.Context, label string, opts ...ButtonOptions) ui.Element {
 		Gap(6).
 		Radius(radius).
 		Shrink(0).
-		Transition(motion.HoverColors())
+		Transition(motion.ButtonTransition())
 	if o.Full {
 		b = b.FillWidth()
 	}
@@ -79,8 +83,13 @@ func Button(c *ui.Context, label string, opts ...ButtonOptions) ui.Element {
 		b = b.Cursor(ui.CursorNotAllowed)
 	}
 
-	bg, fg, border := buttonColors(tok, o.Variant, b.Hovered(), b.Pressed(), disabled)
-	scale := motion.PressScale(b, !disabled && b.Pressed(), theme.PressScaleText)
+	hovered := !disabled && b.Hovered()
+	pressed := !disabled && b.Pressed()
+	bg, fg, border := buttonColors(tok, o.Variant, hovered, pressed, disabled)
+	scale := motion.PressScale(b, pressed, theme.PressScaleText)
+	if motion.Reduced(c) {
+		scale = 1
+	}
 	b = b.Background(bg).Scale(scale, scale)
 	if border.A > 0 {
 		b = b.Border(1, border)
@@ -92,17 +101,31 @@ func Button(c *ui.Context, label string, opts ...ButtonOptions) ui.Element {
 		b = b.Opacity(0.4)
 	}
 
+	// Satin buttons.css:13-14 悬停图标微动效（160ms EaseOut）
+	wantIconScale := float32(1.0)
+	wantEndShift := float32(0)
+	if hovered && !motion.Reduced(c) {
+		wantIconScale = 1.06
+		wantEndShift = 2.5
+	}
+	iconScale := b.AnimateWith("sn-btn-ics", wantIconScale, 160*time.Millisecond, motion.EaseOut)
+	endShift := b.AnimateWith("sn-btn-end", wantEndShift, 160*time.Millisecond, motion.EaseOut)
+
 	b.Children(func() {
 		if o.Loading {
 			Spinner(c, iconSize)
 		} else if o.Icon != "" {
-			icons.View(c, o.Icon, iconSize, fg)
+			ui.Box(c).Center().Scale(iconScale, iconScale).TransformOrigin(0.5, 0.5).Shrink(0).Children(func() {
+				icons.View(c, o.Icon, iconSize, fg)
+			})
 		}
 		if label != "" {
 			ui.Text(c, label).FontSize(fontSize).FontWeight(500).TextColor(fg).SingleLine()
 		}
 		if o.EndIcon != "" && !o.Loading {
-			icons.View(c, o.EndIcon, iconSize, fg)
+			ui.Box(c).Center().Translate(endShift, 0).Shrink(0).Children(func() {
+				icons.View(c, o.EndIcon, iconSize, fg)
+			})
 		}
 	})
 
@@ -212,7 +235,7 @@ func IconButton(c *ui.Context, icon icons.Def, label string, opts ...IconButtonO
 		Center().
 		Shrink(0).
 		Radius(rad).
-		Transition(motion.HoverColors())
+		Transition(motion.ButtonTransition())
 
 	tip := o.Tooltip
 	if tip == "" && label != "" {
@@ -229,15 +252,22 @@ func IconButton(c *ui.Context, icon icons.Def, label string, opts ...IconButtonO
 
 	bg, fg, border := buttonColors(tok, variant, b.Hovered(), b.Pressed(), disabled)
 	if o.Active && variant == ButtonGhost {
-		bg = tok.FillActive
+		bg = tok.BtnSoftActive
+		fg = tok.TextPrimary
 	}
 	scale := motion.PressScale(b, !disabled && b.Pressed(), theme.PressScaleIcon)
+	if motion.Reduced(c) {
+		scale = 1
+	}
 	b = b.Background(bg).Scale(scale, scale)
 	if border.A > 0 {
 		b = b.Border(1, border)
 	}
+	if variant == ButtonOutline && !disabled && !tok.Dark {
+		b = b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+	}
 	if disabled {
-		b = b.Opacity(0.55)
+		b = b.Opacity(0.4)
 	}
 
 	b.Children(func() {

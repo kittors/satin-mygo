@@ -1,6 +1,8 @@
 package satin
 
 import (
+	"time"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/kittors/satin-mygo/icons"
 	"github.com/kittors/satin-mygo/motion"
@@ -91,7 +93,7 @@ type TagOptions struct {
 	OnRemove  func()
 }
 
-// Tag 紧凑标签（对齐 Web .sn-chip.sn-tag：24px 高、胶囊圆角、中性柔和底，单行不折行）。
+// Tag 紧凑标签（对齐 Web .sn-chip.sn-tag：24px 高、胶囊圆角、中性柔和底，单行不折行，移除钮带按下 0.92 缩放）。
 func Tag(c *ui.Context, text string, opts ...TagOptions) ui.Element {
 	tok := theme.Of(c)
 	var o TagOptions
@@ -126,9 +128,11 @@ func Tag(c *ui.Context, text string, opts ...TagOptions) ui.Element {
 					Transition(motion.HoverColors())
 				rmFg := tok.TextTertiary
 				if rm.Hovered() {
-					rm.Background(tok.BtnGhostActive)
+					rm = rm.Background(tok.BtnGhostActive)
 					rmFg = tok.TextPrimary
 				}
+				sc := motion.PressScale(rm, rm.Pressed(), theme.PressScaleIcon)
+				rm = rm.Scale(sc, sc)
 				rm.Children(func() {
 					icons.View(c, icons.X, 10, rmFg)
 				})
@@ -139,7 +143,7 @@ func Tag(c *ui.Context, text string, opts ...TagOptions) ui.Element {
 		})
 }
 
-// Chip 可切换的筛选芯片（对齐 Web buttons.css .sn-chip：28px 高胶囊，选中切为柔和深灰底 FillActive + 对勾）。
+// Chip 可切换的筛选芯片（对齐 Web buttons.css .sn-chip：28px 高胶囊，选中平滑展开对勾并切为柔和深灰底 FillActive）。
 func Chip(c *ui.Context, label string, selected *bool, icon ...icons.Def) ui.Element {
 	tok := theme.Of(c)
 	on := selected != nil && *selected
@@ -147,7 +151,6 @@ func Chip(c *ui.Context, label string, selected *bool, icon ...icons.Def) ui.Ele
 		Height(28).
 		Padding(0, 12).
 		AlignItems(ui.Center).
-		Gap(6).
 		Radius(tok.Radii.Full).
 		Shrink(0).
 		Cursor(ui.CursorPointer).
@@ -168,17 +171,26 @@ func Chip(c *ui.Context, label string, selected *bool, icon ...icons.Def) ui.Ele
 		}
 	}
 	scale := motion.PressScale(b, b.Pressed(), theme.PressScaleText)
-	b.Background(bg).Scale(scale, scale)
+	if motion.Reduced(c) {
+		scale = 1
+	}
+	icProg := b.AnimateWith("sn-chip-ic", boolF(on), 200*time.Millisecond, motion.EaseOutStrong)
+	if motion.Reduced(c) {
+		icProg = boolF(on)
+	}
+	b.Background(bg).Scale(scale, scale).Gap(6 * icProg)
 	if border.A > 0 {
 		b.Border(1, border)
 	}
 	b.Children(func() {
-		if on {
+		if icProg > 0.02 {
 			ic := icons.Check
 			if len(icon) > 0 && icon[0] != "" {
 				ic = icon[0]
 			}
-			icons.View(c, ic, 14, fg)
+			ui.Box(c).Width(14 * icProg).Height(14).Center().Opacity(icProg).Scale(0.7+0.3*icProg, 0.7+0.3*icProg).Clip().Shrink(0).Children(func() {
+				icons.View(c, ic, 14, fg)
+			})
 		}
 		ui.Text(c, label).FontSize(tok.Type.Small).FontWeight(400).TextColor(fg).SingleLine()
 	})

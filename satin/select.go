@@ -18,7 +18,8 @@ type SelectOption[T comparable] struct {
 	Disabled bool
 }
 
-// Select 下拉选择框（基于 SelectBase，支持键盘导航、旋转箭头、平滑弹出菜单与选中对勾）。
+// Select 下拉选择框（严格对齐 Satin form.css .sn-select：
+// 3px 聚焦/展开外光环 180ms 平滑生长、右侧箭头 200ms EaseOutStrong 180° 旋转、220ms 展开 / 160ms 收起浮层菜单）。
 func Select[T comparable](c *ui.Context, selected *T, options []SelectOption[T], placeholder string) ui.Element {
 	tok := theme.Of(c)
 	parts := ui.SelectBase(c, selected)
@@ -39,9 +40,14 @@ func Select[T comparable](c *ui.Context, selected *T, options []SelectOption[T],
 	}
 
 	open := parts.Open()
+	focusedOrOpen := open || parts.Trigger.Focused()
 	border := tok.LineControl
-	if open || parts.Trigger.Focused() {
+	ringSpread := float32(0)
+	ringColor := tok.Ring.Alpha(0)
+	if focusedOrOpen {
 		border = tok.LineFocus
+		ringSpread = 3
+		ringColor = tok.Ring
 	} else if parts.Trigger.Hovered() {
 		border = tok.LineControlHover
 	}
@@ -50,7 +56,7 @@ func Select[T comparable](c *ui.Context, selected *T, options []SelectOption[T],
 	if tok.Radii.Button >= theme.RadiusFull/2 {
 		padX = 14
 	}
-	parts.Trigger.
+	trig := parts.Trigger.
 		Height(32).
 		MinWidth(148).
 		Padding(0, 10, 0, padX).
@@ -58,21 +64,25 @@ func Select[T comparable](c *ui.Context, selected *T, options []SelectOption[T],
 		Radius(tok.Radii.Button).
 		Background(tok.FieldBg).
 		Border(1, border).
+		Shadow(0, 0, 0, ringSpread, ringColor).
 		AlignItems(ui.Center).
 		Justify(ui.SpaceBetween).
 		Cursor(ui.CursorPointer).
-		Transition(motion.HoverColors()).
-		Children(func() {
-			fg := tok.TextPrimary
-			if !hasValue {
-				fg = tok.TextDisabled
-			}
-			ui.Text(c, currentLabel).FontSize(tok.Type.Small).TextColor(fg).SingleLine()
-			rot := parts.Trigger.AnimateWith("sn-sel-chev", boolF(open)*180, motion.DurationInstant, motion.EaseOut)
-			ui.Box(c).Size(14, 14).Rotate(rot).TransformOrigin(0.5, 0.5).Shrink(0).Children(func() {
-				icons.View(c, icons.ChevronDown, 14, tok.TextTertiary)
-			})
+		Transition(motion.FieldFocus())
+	trig.Children(func() {
+		fg := tok.TextPrimary
+		if !hasValue {
+			fg = tok.TextDisabled
+		}
+		ui.Text(c, currentLabel).FontSize(tok.Type.Small).TextColor(fg).SingleLine()
+		rot := parts.Trigger.AnimateWith("sn-sel-chev", boolF(open)*180, 200*time.Millisecond, motion.EaseOutStrong)
+		if motion.Reduced(c) {
+			rot = boolF(open) * 180
+		}
+		ui.Box(c).Size(14, 14).Rotate(rot).TransformOrigin(0.5, 0.5).Shrink(0).Children(func() {
+			icons.View(c, icons.ChevronDown, 14, tok.TextTertiary)
 		})
+	})
 
 	parts.Popup(func(panel ui.Element) {
 		panel = panel.
@@ -119,7 +129,13 @@ func Select[T comparable](c *ui.Context, selected *T, options []SelectOption[T],
 	return parts.Trigger
 }
 
-// TagInput 多标签输入框（回车新增、点 × 删除，自动去重）。
+type tagInputState struct {
+	dupTag string
+	nudge  motion.ShakeTracker
+}
+
+// TagInput 多标签输入框（严格对齐 Satin input.css + input.js：
+// 3px 聚焦光环平滑生长、新增标签 260ms 过冲弹入、移除缩隐退场、重复标签原地左右轻晃 .sn-nudge）。
 func TagInput(c *ui.Context, tags *[]string, draft *string, placeholder string) ui.Element {
 	tok := theme.Of(c)
 	if placeholder == "" {
@@ -134,21 +150,39 @@ func TagInput(c *ui.Context, tags *[]string, draft *string, placeholder string) 
 		Padding(5, 8).
 		Radius(min(tok.Radii.Button, float32(14))).
 		Background(tok.FieldBg).
-		Border(1, tok.LineControl).
-		Transition(motion.HoverColors())
+		Transition(motion.FieldFocus())
+
+	st := ui.Local(wrap, "sn-tagin-st", func() tagInputState {
+		return tagInputState{}
+	})
+	now := c.Now()
+	nudgeX, nudging := st.nudge.Sample(now)
+	if nudging && !motion.Reduced(c) {
+		c.AnimationFrame()
+	} else {
+		nudgeX = 0
+	}
 
 	var inp ui.Element
 	wrap.Children(func() {
 		if tags != nil {
 			for i, tg := range *tags {
 				idx := i
-				Tag(c, tg, TagOptions{
+				tagVal := tg
+				el := Tag(c, tagVal, TagOptions{
 					Removable: true,
 					OnRemove: func() {
 						*tags = append((*tags)[:idx], (*tags)[idx+1:]...)
 					},
-				})
+				}).Key("sn-tg-" + tagVal).Transition(motion.TagPop())
+				if nudging && st.dupTag == tagVal {
+					el.Translate(nudgeX, 0)
+				}
 			}
+		}
+		phColor := tok.TextDisabled
+		if wrap.FocusWithin() {
+			phColor = tok.TextDisabled.Alpha(0.60)
 		}
 		inp = ui.TextInputBase(c, draft).
 			MinWidth(100).
@@ -157,13 +191,22 @@ func TagInput(c *ui.Context, tags *[]string, draft *string, placeholder string) 
 			FontSize(tok.Type.Small).
 			TextColor(tok.TextPrimary).
 			Placeholder(placeholder).
-			PlaceholderColor(tok.TextDisabled).
+			PlaceholderColor(phColor).
 			FocusRing(false)
 	})
 
+	border := tok.LineControl
+	ringSpread := float32(0)
+	ringColor := tok.Ring.Alpha(0)
 	if inp.Focused() || wrap.FocusWithin() {
-		wrap.Border(1, tok.LineFocus)
+		border = tok.LineFocus
+		ringSpread = 3
+		ringColor = tok.Ring
+	} else if wrap.Hovered() {
+		border = tok.LineControlHover
 	}
+	wrap = wrap.Border(1, border).Shadow(0, 0, 0, ringSpread, ringColor)
+
 	if inp.Submitted() && draft != nil && tags != nil {
 		s := strings.TrimSpace(*draft)
 		if s != "" {
@@ -176,6 +219,10 @@ func TagInput(c *ui.Context, tags *[]string, draft *string, placeholder string) 
 			}
 			if !exists {
 				*tags = append(*tags, s)
+			} else {
+				st.dupTag = s
+				st.nudge.Trigger(now, true)
+				c.AnimationFrame()
 			}
 			*draft = ""
 		}
@@ -183,7 +230,7 @@ func TagInput(c *ui.Context, tags *[]string, draft *string, placeholder string) 
 	return wrap
 }
 
-// DatePicker 日期选择触发器 + 弹出日历（基于 MyGo PopoverBase + ui.Calendar）。
+// DatePicker 日期选择触发器 + 弹出日历（基于 MyGo PopoverBase + ui.Calendar，带平滑聚焦光环与双向弹出动效）。
 func DatePicker(c *ui.Context, date *time.Time, open *bool) ui.Element {
 	tok := theme.Of(c)
 	label := "选择日期"
@@ -194,6 +241,7 @@ func DatePicker(c *ui.Context, date *time.Time, open *bool) ui.Element {
 	if tok.Radii.Button >= theme.RadiusFull/2 {
 		padX = 14
 	}
+	isOpen := open != nil && *open
 	trigger := ui.ButtonBase(c).
 		Height(32).
 		MinWidth(148).
@@ -201,16 +249,21 @@ func DatePicker(c *ui.Context, date *time.Time, open *bool) ui.Element {
 		Gap(8).
 		Radius(tok.Radii.Button).
 		Background(tok.FieldBg).
-		Border(1, tok.LineControl).
 		AlignItems(ui.Center).
 		Justify(ui.SpaceBetween).
 		Cursor(ui.CursorPointer).
-		Transition(motion.HoverColors())
-	if open != nil && *open {
-		trigger.Border(1, tok.LineFocus)
+		Transition(motion.FieldFocus())
+	border := tok.LineControl
+	ringSpread := float32(0)
+	ringColor := tok.Ring.Alpha(0)
+	if isOpen || trigger.Focused() {
+		border = tok.LineFocus
+		ringSpread = 3
+		ringColor = tok.Ring
 	} else if trigger.Hovered() {
-		trigger.Border(1, tok.LineControlHover)
+		border = tok.LineControlHover
 	}
+	trigger = trigger.Border(1, border).Shadow(0, 0, 0, ringSpread, ringColor)
 	trigger.Children(func() {
 		ui.Text(c, label).FontSize(tok.Type.Small).FontFeatures("tnum").TextColor(tok.TextPrimary).SingleLine()
 		icons.View(c, icons.Calendar, 14, tok.TextTertiary)
@@ -239,7 +292,7 @@ func DatePicker(c *ui.Context, date *time.Time, open *bool) ui.Element {
 	return trigger
 }
 
-// ColorPicker 颜色选择触发器 + 弹出面板（基于 MyGo PopoverBase + ui.ColorPicker）。
+// ColorPicker 颜色选择触发器 + 弹出面板（基于 MyGo PopoverBase + ui.ColorPicker，带平滑聚焦光环）。
 func ColorPicker(c *ui.Context, col *ui.Color, open *bool) ui.Element {
 	tok := theme.Of(c)
 	cur := tok.Accent
@@ -251,16 +304,27 @@ func ColorPicker(c *ui.Context, col *ui.Color, open *bool) ui.Element {
 	if tok.Radii.Button >= theme.RadiusFull/2 {
 		padX = 12
 	}
+	isOpen := open != nil && *open
 	trigger := ui.ButtonBase(c).
 		Height(32).
 		Padding(0, padX).
 		Gap(8).
 		Radius(tok.Radii.Button).
 		Background(tok.FieldBg).
-		Border(1, tok.LineControl).
 		AlignItems(ui.Center).
 		Cursor(ui.CursorPointer).
-		Transition(motion.HoverColors())
+		Transition(motion.FieldFocus())
+	border := tok.LineControl
+	ringSpread := float32(0)
+	ringColor := tok.Ring.Alpha(0)
+	if isOpen || trigger.Focused() {
+		border = tok.LineFocus
+		ringSpread = 3
+		ringColor = tok.Ring
+	} else if trigger.Hovered() {
+		border = tok.LineControlHover
+	}
+	trigger = trigger.Border(1, border).Shadow(0, 0, 0, ringSpread, ringColor)
 	trigger.Children(func() {
 		ui.Box(c).Size(15, 15).Radius(8).Background(cur).Border(1, tok.Ring).Shrink(0)
 		ui.Text(c, hex).Font(tok.Mono).FontSize(tok.Type.Caption).TextColor(tok.TextPrimary).SingleLine()

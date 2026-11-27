@@ -2,6 +2,7 @@ package satin
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/kittors/satin-mygo/icons"
@@ -9,49 +10,158 @@ import (
 	"github.com/kittors/satin-mygo/theme"
 )
 
-// Tabs 横排标签页（对齐 Web data.css .sn-tabs：40px 高、20px 间距、13px 字重恒定 500、下划线精确贴齐文字宽）。
+type tabSpan struct {
+	x float32
+	w float32
+}
+
+type tabsInkState struct {
+	listX float32
+	spans []tabSpan
+	ready bool
+	edge  motion.EdgeTrack
+}
+
+// Tabs 横排标签页（严格对齐 Satin nav.css .sn-tabs + nav.js：
+// 40px 高、20px 间距、13px 字重恒定 500、底部 2px 指示条 .sn-ink 采用双沿差速前缘先走后缘跟上拉伸滑移）。
 func Tabs(c *ui.Context, selected *int, labels ...string) ui.Element {
 	tok := theme.Of(c)
 	parts := ui.TabsBase(c, selected, len(labels))
-	parts.List.
+	cur := 0
+	if selected != nil {
+		cur = *selected
+	}
+	if cur < 0 {
+		cur = 0
+	}
+	if len(labels) > 0 && cur >= len(labels) {
+		cur = len(labels) - 1
+	}
+
+	list := parts.List.
 		Row().
-		Gap(20).
-		Children(func() {
-			cur := 0
-			if selected != nil {
-				cur = *selected
+		Gap(20)
+	st := ui.Local(list, "sn-tabs-ink", func() tabsInkState {
+		return tabsInkState{}
+	})
+	if len(st.spans) != len(labels) {
+		st.spans = make([]tabSpan, len(labels))
+		st.ready = false
+		st.edge = motion.EdgeTrack{}
+	}
+
+	reduced := motion.Reduced(c)
+	if st.ready && cur >= 0 && cur < len(st.spans) && st.spans[cur].w > 1 {
+		sp := st.spans[cur]
+		st.edge.Sync(c.Now(), cur, sp.x, sp.x+sp.w, reduced, false)
+	}
+
+	accent := tok.Accent
+	list.Draw(func(pt *ui.Painter, r ui.Rect) {
+		st.listX = r.X
+		if st.ready && cur >= 0 && cur < len(st.spans) && st.spans[cur].w > 1 {
+			now := pt.Now()
+			sp := st.spans[cur]
+			st.edge.Sync(now, cur, sp.x, sp.x+sp.w, reduced, false)
+			l, ri, _, moving := st.edge.Sample(now)
+			if moving {
+				pt.AnimationFrame()
 			}
-			for i, lbl := range labels {
-				on := i == cur
-				tab := parts.Tab(i).
-					Column().
-					Height(40).
-					Justify(ui.Center).
-					AlignItems(ui.Center).
-					Cursor(ui.CursorPointer).
-					Transition(motion.HoverColors())
-				fg := tok.TextTertiary
-				if on {
-					fg = tok.TextPrimary
-				} else if tab.Hovered() {
-					fg = tok.TextSecondary
-				}
-				tab.Children(func() {
-					ui.Text(c, lbl).FontSize(tok.Type.Small).FontWeight(500).TextColor(fg).SingleLine()
-					indColor := ui.Transparent
-					if on {
-						indColor = tok.Accent
+			if ri-l > 1 {
+				pt.Fill(ui.Rect{X: r.X + l, Y: r.Y + r.H - 2, W: ri - l, H: 2}, accent, 1)
+			}
+		}
+	})
+
+	list.Children(func() {
+		for i, lbl := range labels {
+			idx := i
+			on := idx == cur
+			tab := parts.Tab(idx).
+				Column().
+				Height(40).
+				Justify(ui.Center).
+				AlignItems(ui.Center).
+				Cursor(ui.CursorPointer).
+				Transition(motion.HoverColors())
+			fg := tok.TextTertiary
+			if on {
+				fg = tok.TextPrimary
+			} else if tab.Hovered() {
+				fg = tok.TextSecondary
+			}
+			tab.Draw(func(pt *ui.Painter, r ui.Rect) {
+				if idx < len(st.spans) {
+					wasReady := st.ready
+					st.spans[idx] = tabSpan{x: r.X - st.listX, w: r.W}
+					if idx == len(st.spans)-1 {
+						st.ready = true
 					}
-					ui.Box(c).
-						Height(2).
-						FillWidth().
-						Radius(1).
-						Background(indColor).
-						Absolute().Left(0).Right(0).Bottom(0)
-				})
+					// 首帧尚未拿到 spans 时原地画激活下划线，彻底消除首帧闪跳
+					if on && !wasReady {
+						pt.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - 2, W: r.W, H: 2}, accent, 1)
+					}
+				}
+			})
+			tab.Children(func() {
+				ui.Text(c, lbl).FontSize(tok.Type.Small).FontWeight(500).TextColor(fg).SingleLine()
+			})
+		}
+	})
+	return list
+}
+
+type tabPanelSlideState struct {
+	inited  bool
+	lastIdx int
+	dir     float32 // +1 从右滑入，-1 从左滑入
+	startAt time.Time
+}
+
+// TabPanel 标签页内容过渡容器（严格对齐 Satin nav.js:194-198：
+// 切换页签时按切换方向从 ±16px + opacity 0 以 260ms EaseOutStrong 丝滑滑入，避免生硬切图）。
+func TabPanel(c *ui.Context, active int, body func()) ui.Element {
+	wrap := ui.Column(c).FillWidth()
+	st := ui.Local(wrap, "sn-tab-panel", func() tabPanelSlideState {
+		return tabPanelSlideState{inited: true, lastIdx: active}
+	})
+	now := c.Now()
+	if !st.inited {
+		st.inited = true
+		st.lastIdx = active
+	} else if active != st.lastIdx {
+		if active > st.lastIdx {
+			st.dir = 1
+		} else {
+			st.dir = -1
+		}
+		st.lastIdx = active
+		st.startAt = now
+	}
+
+	dx := float32(0)
+	op := float32(1)
+	if !st.startAt.IsZero() && !motion.Reduced(c) {
+		const dur = 260.0
+		elapsed := float64(now.Sub(st.startAt)) / float64(time.Millisecond)
+		if elapsed < dur {
+			if elapsed < 0 {
+				elapsed = 0
 			}
-		})
-	return parts.List
+			k := motion.EaseOutStrong(float32(elapsed / dur))
+			dx = st.dir * 16 * (1 - k)
+			op = min(1, motion.EaseOut(float32(min(1, elapsed/160.0))))
+			c.AnimationFrame()
+		} else {
+			st.startAt = time.Time{}
+		}
+	}
+
+	wrap = wrap.Translate(dx, 0).Opacity(op)
+	if body != nil {
+		wrap.Children(body)
+	}
+	return wrap
 }
 
 // SidebarItemDef 侧栏导航项定义。
@@ -244,7 +354,8 @@ func Pagination(c *ui.Context, page *int, totalPages int) ui.Element {
 			} else if b.Hovered() {
 				bg, fg = tok.BtnGhostHover, tok.TextPrimary
 			}
-			b.Background(bg).Children(func() {
+			scale := motion.PressScale(b, b.Pressed(), theme.PressScaleIcon)
+			b.Background(bg).Scale(scale, scale).Children(func() {
 				ui.Text(c, fmt.Sprint(num)).FontSize(tok.Type.Small).FontWeight(500).FontFeatures("tnum").TextColor(fg).SingleLine()
 			})
 			if b.Clicked() {
@@ -283,7 +394,7 @@ func Steps(c *ui.Context, current int, labels ...string) ui.Element {
 			}
 
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Shrink(0).Children(func() {
-				cBox := ui.Box(c).Size(22, 22).Radius(11).Background(circleBg).Center().Shrink(0)
+				cBox := ui.Box(c).Size(22, 22).Radius(11).Background(circleBg).Center().Shrink(0).Transition(motion.HoverColors())
 				if !done {
 					cBox = cBox.Border(1.5, circleBorder)
 				}
@@ -298,7 +409,7 @@ func Steps(c *ui.Context, current int, labels ...string) ui.Element {
 				if i < current {
 					lineCol = tok.Accent
 				}
-				ui.Box(c).Grow(1).Shrink(1).MinWidth(16).Height(2).Margin(0, 12).Radius(1).Background(lineCol)
+				ui.Box(c).Grow(1).Shrink(1).MinWidth(16).Height(2).Margin(0, 12).Radius(1).Background(lineCol).Transition(motion.HoverColors())
 			}
 		}
 	})
@@ -354,7 +465,7 @@ func Toolbar(c *ui.Context, left func(), right func()) ui.Element {
 		})
 }
 
-// Collapse 折叠面板（基于 CollapsibleBase，箭头平滑旋转 + 内容平滑折叠展开）。
+// Collapse 折叠面板（基于 CollapsibleBase，箭头 200ms EaseOutStrong 平滑旋转 + 内容平滑折叠展开）。
 func Collapse(c *ui.Context, title string, open *bool, body func()) ui.Element {
 	tok := theme.Of(c)
 	isOpen := open != nil && *open
@@ -377,7 +488,10 @@ func Collapse(c *ui.Context, title string, open *bool, body func()) ui.Element {
 			}
 			parts.Trigger.Children(func() {
 				ui.Text(c, title).FontSize(tok.Type.Body).FontWeight(500).TextColor(tok.TextPrimary).SingleLine()
-				rot := parts.Trigger.AnimateWith("sn-col-chev", boolF(isOpen)*180, motion.DurationSmall, motion.EaseOut)
+				rot := parts.Trigger.AnimateWith("sn-col-chev", boolF(isOpen)*180, 200*time.Millisecond, motion.EaseOutStrong)
+				if motion.Reduced(c) {
+					rot = boolF(isOpen) * 180
+				}
 				ui.Box(c).Size(15, 15).Rotate(rot).TransformOrigin(0.5, 0.5).Shrink(0).Children(func() {
 					icons.View(c, icons.ChevronDown, 15, tok.TextTertiary)
 				})

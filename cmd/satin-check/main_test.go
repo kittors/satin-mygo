@@ -7,7 +7,7 @@ func TestSatinCheckCatchesSevenRoots(t *testing.T) {
 import "github.com/egoist/mygo/ui"
 func view(c *ui.Context) {
 	ui.Avatar(c, "林", nil)
-	ui.Box(c).Background(ui.Hex("#7c3aed")).Padding(13).LinearGradient(ui.LinearGradient{})
+	ui.Box(c).MaxWidth(640).Background(ui.Hex("#7c3aed")).Border(1, ui.RGBA(0, 0, 0, 24)).Padding(13).LinearGradient(ui.LinearGradient{})
 	ui.Text(c, "WORKSPACE / PROJECTS").FontSize(40)
 	ui.Text(c, "这是对话的开始 ✨")
 	ui.Text(c, "在这里实现页面")
@@ -21,6 +21,8 @@ func view(c *ui.Context) {
 	wantRules := map[string]bool{
 		"no-text-avatar":          false,
 		"no-hardcoded-color":      false,
+		"rgba-alpha-range":        false,
+		"narrow-layout-center":    false,
 		"no-gradient":             false,
 		"no-eyebrow-en":           false,
 		"copy-self-talk":          false,

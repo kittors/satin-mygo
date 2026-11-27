@@ -1,7 +1,9 @@
 package satin
 
 import (
+	"fmt"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/kittors/satin-mygo/icons"
@@ -11,62 +13,182 @@ import (
 
 // DialogOptions 模态对话框选项。
 type DialogOptions struct {
-	Title    string
-	Subtitle string
-	Width    float32 // 默认 460
-	Footer   func()  // 底部操作按钮区（右对齐）
+	Title         string
+	Subtitle      string
+	Width         float32 // 默认 440
+	BackdropNudge bool    // true 时点击遮罩不误关，而是按 Satin overlay.js 轻轻顶一下（scale 1 → 1.016 → 1）
+	NoDrag        bool    // true 时禁用标题栏拖拽移动
+	Footer        func()  // 底部操作按钮区（右对齐）
 }
 
-// Dialog 模态对话框（基于 DialogBase：柔和遮罩、E2 阴影、Esc 与点击外侧自动关闭、平滑出入动效）。
+type dialogMotionState struct {
+	drag      ui.Point
+	resetting bool
+	nudge     motion.NudgeTracker
+}
+
+// Dialog 模态对话框（严格对齐 Satin overlay.css + overlay.js：
+// 平级 Overlay 遮罩 200ms/180ms 独立淡入淡出 + 面板 300ms EaseOutStrong 缩放落定 / 180ms EaseIn 原路缩回；
+// 标题栏支持拖拽移动与双击平滑复位；支持点击遮罩关闭或轻轻顶一下反馈）。
 func Dialog(c *ui.Context, open *bool, opts DialogOptions, body func()) ui.Element {
-	if open == nil {
+	if open == nil || !*open {
 		return ui.Element{}
 	}
 	tok := theme.Of(c)
 	w := opts.Width
 	if w <= 0 {
-		w = 460
+		w = 440
 	}
-	return ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
-		backdrop.Background(tok.Scrim)
-		panel = panel.
-			Width(w).
-			MaxWidthPercent(92).
-			Radius(tok.Radii.XL).
-			Background(tok.Overlay).
-			Border(1, tok.CardLine).
-			Padding(20).
-			Gap(16).
-			Transition(motion.Dialog())
-		theme.ApplyShadows(panel, tok.Shadow.E2)
+	baseKey := fmt.Sprintf("sn-dlg-%p", open)
 
-		panel.Children(func() {
-			if opts.Title != "" || opts.Subtitle != "" {
-				ui.Row(c).AlignItems(ui.Start).Justify(ui.SpaceBetween).Gap(12).Children(func() {
-					ui.Column(c).Gap(3).Grow(1).Shrink(1).Children(func() {
-						if opts.Title != "" {
-							H3(c, opts.Title)
+	var panelEl ui.Element
+	ui.Overlay(c, func() {
+		// 直接子节点 1：独立压暗遮罩（父为 Overlay，100% 触发 Enter 200ms EaseOut 与 Exit 180ms EaseIn）
+		ui.Box(c).
+			Key(baseKey + "-scrim").
+			Absolute().
+			Left(0).Top(0).Right(0).Bottom(0).
+			Background(tok.Scrim).
+			Transition(motion.BackdropFade())
+
+		// 直接子节点 2：全屏透明居中模态容器（父为 Overlay，100% 触发 Enter 300ms 与 Exit 180ms，同时承载 Modal 焦点环与 Esc）
+		host := ui.Box(c).
+			Key(baseKey + "-host").
+			Absolute().
+			Left(0).Top(0).Right(0).Bottom(0).
+			Center().
+			Modal().
+			Transition(motion.Dialog())
+
+		if host.OverlayShortcut(0, ui.KeyEscape) {
+			*open = false
+		}
+
+		st := ui.Local(host, "sn-dlg-st", func() dialogMotionState {
+			return dialogMotionState{}
+		})
+		now := c.Now()
+		nudgeScale, nudging := st.nudge.Sample(now)
+		if nudging && !motion.Reduced(c) {
+			c.AnimationFrame()
+		} else {
+			nudgeScale = 1
+		}
+
+		// 标题栏拖拽紧跟指针零滞后，仅双击标题栏归位时播 240ms EaseOpen 平滑回中
+		animDur := time.Duration(0)
+		if st.resetting {
+			animDur = 240 * time.Millisecond
+		}
+		tx := host.AnimateWith("sn-dlg-tx", st.drag.X, animDur, motion.EaseOpen)
+		ty := host.AnimateWith("sn-dlg-ty", st.drag.Y, animDur, motion.EaseOpen)
+		if motion.Reduced(c) || !st.resetting {
+			tx, ty = st.drag.X, st.drag.Y
+		}
+		if st.resetting && tx == st.drag.X && ty == st.drag.Y {
+			st.resetting = false
+		}
+
+		host.Children(func() {
+			panel := ui.Column(c).
+				Key(baseKey + "-panel").
+				Role(ui.RoleDialog).
+				Label(opts.Title).
+				AlignItems(ui.Stretch).
+				Width(w).
+				MaxWidthPercent(92).
+				Radius(tok.Radii.XL).
+				Background(tok.Overlay).
+				Border(1, tok.CardLine).
+				Clip().
+				Translate(tx, ty).
+				Scale(nudgeScale, nudgeScale).
+				TransformOrigin(0.5, 0.5)
+			theme.ApplyShadows(panel, tok.Shadow.E2)
+			panelEl = panel
+
+			panel.Children(func() {
+				if opts.Title != "" || opts.Subtitle != "" {
+					hd := ui.Row(c).
+						Key(baseKey + "-hd").
+						FillWidth().
+						Padding(20, 20, 0, 20).
+						AlignItems(ui.Start).
+						Justify(ui.SpaceBetween).
+						Gap(12)
+					if !opts.NoDrag {
+						vw, vh := c.Size()
+						maxX := max(float32(40), (vw-w)/2-16)
+						maxY := max(float32(40), vh*0.32)
+						bounds := ui.Rect{X: -maxX, Y: -maxY, W: maxX * 2, H: maxY * 2}
+						hd = hd.Draggable(&st.drag, ui.DraggableOptions{Bounds: &bounds, Rigid: true})
+						if hd.Dragging() {
+							hd = hd.Cursor(ui.CursorGrabbing)
+							st.resetting = false
+							tx, ty = st.drag.X, st.drag.Y
+						} else {
+							hd = hd.Cursor(ui.CursorGrab)
 						}
-						if opts.Subtitle != "" {
-							Caption(c, opts.Subtitle)
+						if hd.DoubleClicked() {
+							st.drag = ui.Point{}
+							st.resetting = true
 						}
+					}
+					hd.Children(func() {
+						ui.Column(c).Gap(4).Grow(1).Shrink(1).Children(func() {
+							if opts.Title != "" {
+								H2(c, opts.Title)
+							}
+							if opts.Subtitle != "" {
+								Secondary(c, opts.Subtitle)
+							}
+						})
+						IconButton(c, icons.X, "关闭弹窗", IconButtonOptions{
+							Size:  SizeSM,
+							Round: true,
+							OnClick: func() {
+								*open = false
+							},
+						})
 					})
-					IconButton(c, icons.X, "关闭弹窗", IconButtonOptions{
-						Size: SizeSM,
-						OnClick: func() {
-							*open = false
-						},
-					})
-				})
+				}
+				if body != nil {
+					padB := float32(20)
+					if opts.Footer != nil {
+						padB = 4
+					}
+					ui.Column(c).
+						FillWidth().
+						Padding(16, 20, padB, 20).
+						Gap(14).
+						Children(body)
+				}
+				if opts.Footer != nil {
+					ui.Row(c).
+						FillWidth().
+						Padding(16, 20, 20, 20).
+						AlignItems(ui.Center).
+						Justify(ui.End).
+						Gap(8).
+						Children(opts.Footer)
+				}
+			})
+
+			// 拖拽中的实时零滞后位置覆盖
+			if !opts.NoDrag {
+				panel = panel.Translate(tx, ty)
 			}
-			if body != nil {
-				ui.Column(c).Gap(12).Children(body)
-			}
-			if opts.Footer != nil {
-				ui.Row(c).AlignItems(ui.Center).Justify(ui.End).Gap(8).Margin(4, 0, 0, 0).Children(opts.Footer)
+			if panel.PressedOutside() {
+				if opts.BackdropNudge {
+					st.nudge.Trigger(now)
+					c.AnimationFrame()
+				} else {
+					*open = false
+				}
 			}
 		})
 	})
+	return panelEl
 }
 
 // ConfirmOptions 确认弹窗配置。
@@ -79,8 +201,12 @@ type ConfirmOptions struct {
 	OnConfirm    func()
 }
 
-// Confirm 标准二次确认对话框（破坏性操作使用 Danger 红色主按钮，其余使用中性墨色）。
+// Confirm 标准二次确认对话框（对齐 Web overlay.css .sn-dlg-icon：
+// 破坏性操作自动呈现 36×36 柔红警示图标槽 + 危险主按钮，点击背景默认轻顶防误触，与 Satin 双向微动效一致）。
 func Confirm(c *ui.Context, open *bool, opts ConfirmOptions) ui.Element {
+	if open == nil || !*open {
+		return ui.Element{}
+	}
 	okLbl := opts.ConfirmLabel
 	if okLbl == "" {
 		okLbl = "确认"
@@ -89,93 +215,257 @@ func Confirm(c *ui.Context, open *bool, opts ConfirmOptions) ui.Element {
 	if cancelLbl == "" {
 		cancelLbl = "取消"
 	}
-	variant := ButtonPrimary
-	if opts.Danger {
-		variant = ButtonDanger
+	if !opts.Danger {
+		return Dialog(c, open, DialogOptions{
+			Title: opts.Title,
+			Width: 420,
+			Footer: func() {
+				Button(c, cancelLbl, ButtonOptions{
+					Variant: ButtonOutline,
+					OnClick: func() { *open = false },
+				})
+				Button(c, okLbl, ButtonOptions{
+					Variant: ButtonPrimary,
+					OnClick: func() {
+						*open = false
+						if opts.OnConfirm != nil {
+							opts.OnConfirm()
+						}
+					},
+				})
+			},
+		}, func() {
+			if opts.Message != "" {
+				Secondary(c, opts.Message)
+			}
+		})
 	}
-	return Dialog(c, open, DialogOptions{
-		Title: opts.Title,
-		Width: 400,
-		Footer: func() {
-			Button(c, cancelLbl, ButtonOptions{
-				Variant: ButtonOutline,
-				OnClick: func() { *open = false },
-			})
-			Button(c, okLbl, ButtonOptions{
-				Variant: variant,
-				OnClick: func() {
-					*open = false
-					if opts.OnConfirm != nil {
-						opts.OnConfirm()
-					}
-				},
-			})
-		},
-	}, func() {
-		if opts.Message != "" {
-			Secondary(c, opts.Message)
+
+	tok := theme.Of(c)
+	baseKey := fmt.Sprintf("sn-cfm-%p", open)
+	var panelEl ui.Element
+	ui.Overlay(c, func() {
+		ui.Box(c).
+			Key(baseKey + "-scrim").
+			Absolute().
+			Left(0).Top(0).Right(0).Bottom(0).
+			Background(tok.Scrim).
+			Transition(motion.BackdropFade())
+
+		host := ui.Box(c).
+			Key(baseKey + "-host").
+			Absolute().
+			Left(0).Top(0).Right(0).Bottom(0).
+			Center().
+			Modal().
+			Transition(motion.Dialog())
+
+		if host.OverlayShortcut(0, ui.KeyEscape) {
+			*open = false
 		}
+
+		st := ui.Local(host, "sn-cfm-st", func() dialogMotionState {
+			return dialogMotionState{}
+		})
+		now := c.Now()
+		nudgeScale, nudging := st.nudge.Sample(now)
+		if nudging && !motion.Reduced(c) {
+			c.AnimationFrame()
+		} else {
+			nudgeScale = 1
+		}
+
+		host.Children(func() {
+			panel := ui.Column(c).
+				Key(baseKey + "-panel").
+				Role(ui.RoleAlertDialog).
+				Label(opts.Title).
+				AlignItems(ui.Stretch).
+				Width(420).
+				MaxWidthPercent(92).
+				Radius(tok.Radii.XL).
+				Background(tok.Overlay).
+				Border(1, tok.CardLine).
+				Clip().
+				Scale(nudgeScale, nudgeScale).
+				TransformOrigin(0.5, 0.5)
+			theme.ApplyShadows(panel, tok.Shadow.E2)
+			panelEl = panel
+
+			panel.Children(func() {
+				ui.Row(c).
+					FillWidth().
+					Padding(20, 20, 4, 20).
+					AlignItems(ui.Start).
+					Gap(12).
+					Children(func() {
+						ui.Box(c).
+							Size(36, 36).
+							Radius(18).
+							Background(tok.BtnDangerSoft).
+							Center().
+							Shrink(0).
+							Children(func() {
+								icons.View(c, icons.TriangleAlert, 18, tok.Danger)
+							})
+						ui.Column(c).Gap(6).Grow(1).Shrink(1).Children(func() {
+							if opts.Title != "" {
+								H2(c, opts.Title)
+							}
+							if opts.Message != "" {
+								ui.Text(c, opts.Message).
+									FontSize(tok.Type.Small).
+									LineHeight(1.55).
+									TextColor(tok.TextSecondary)
+							}
+						})
+					})
+				ui.Row(c).
+					FillWidth().
+					Padding(16, 20, 20, 20).
+					AlignItems(ui.Center).
+					Justify(ui.End).
+					Gap(8).
+					Children(func() {
+						Button(c, cancelLbl, ButtonOptions{
+							Variant: ButtonOutline,
+							OnClick: func() { *open = false },
+						})
+						Button(c, okLbl, ButtonOptions{
+							Variant: ButtonDanger,
+							OnClick: func() {
+								*open = false
+								if opts.OnConfirm != nil {
+									opts.OnConfirm()
+								}
+							},
+						})
+					})
+			})
+
+			// 破坏性确认弹窗点背景默认轻顶一下（防误关），同时 Esc 与取消钮均可正常退出
+			if panel.PressedOutside() {
+				st.nudge.Trigger(now)
+				c.AnimationFrame()
+			}
+		})
 	})
+	return panelEl
 }
 
 // DrawerOptions 侧滑抽屉配置。
 type DrawerOptions struct {
 	Title  string
-	Width  float32 // 默认 380
+	Width  float32 // 默认 400
 	Left   bool    // false=右侧滑入（默认），true=左侧滑入
 	Footer func()
 }
 
-// Drawer 侧滑抽屉面板（基于 DialogBase，支持 Esc 与遮罩点击关闭、平滑滑入滑出）。
+// Drawer 悬浮大圆角侧滑抽屉面板（严格对齐 Satin overlay.css .sn-drawer：
+// 平级 Overlay 轻压暗遮罩 200ms/180ms 淡入淡出 + 抽屉面板全程不透明整块从右/左边缘完整滑入 320ms EaseOpen / 滑出 220ms EaseIn；
+// 四边 8px 悬浮呼吸缝、16px 大圆角、E2 阴影、零头尾切豆腐分割线）。
 func Drawer(c *ui.Context, open *bool, opts DrawerOptions, body func()) ui.Element {
-	if open == nil {
+	if open == nil || !*open {
 		return ui.Element{}
 	}
 	tok := theme.Of(c)
 	w := opts.Width
 	if w <= 0 {
-		w = 380
+		w = 400
 	}
-	return ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
-		backdrop.Background(tok.Scrim)
-		panel = panel.
-			Absolute().Top(0).Bottom(0).
+	scrim := ui.RGBA(0, 0, 0, 0.12)
+	if tok.Dark {
+		scrim = ui.RGBA(0, 0, 0, 0.40)
+	}
+	baseKey := fmt.Sprintf("sn-drw-%p", open)
+
+	var panelEl ui.Element
+	ui.Overlay(c, func() {
+		// 直接子节点 1：轻压暗遮罩（独立 200ms EaseOut 淡入 / 180ms EaseIn 淡出，并拦截底层穿透点击）
+		ui.Box(c).
+			Key(baseKey + "-scrim").
+			Absolute().
+			Left(0).Top(0).Right(0).Bottom(0).
+			Background(scrim).
+			Transition(motion.BackdropFade())
+
+		// 直接子节点 2：整块不透明悬浮抽屉面板（父为 Overlay，100% 触发 320ms 整幅滑入与 220ms 整幅滑出）
+		panel := ui.Column(c).
+			Key(baseKey + "-panel").
+			Role(ui.RoleDialog).
+			Label(opts.Title).
+			Absolute().
+			Top(8).
+			Bottom(8).
 			Width(w).
 			MaxWidthPercent(90).
+			Radius(tok.Radii.XL).
 			Background(tok.Overlay).
-			Padding(20).
-			Gap(16).
+			Border(1, tok.CardLine).
+			Clip().
+			Modal().
 			Transition(motion.Drawer(!opts.Left))
 		if opts.Left {
-			panel = panel.Left(0).BorderWidth(0, 1, 0, 0).BorderColor(tok.CardLine)
+			panel = panel.Left(8)
 		} else {
-			panel = panel.Right(0).BorderWidth(0, 0, 0, 1).BorderColor(tok.CardLine)
+			panel = panel.Right(8)
 		}
 		theme.ApplyShadows(panel, tok.Shadow.E2)
+		panelEl = panel
+
+		if panel.OverlayShortcut(0, ui.KeyEscape) {
+			*open = false
+		}
 
 		panel.Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Children(func() {
-				H3(c, opts.Title)
-				IconButton(c, icons.X, "关闭抽屉", IconButtonOptions{
-					Size:    SizeSM,
-					OnClick: func() { *open = false },
+			// 对齐 .sn-drawer .sn-hd：height 56px, padding 0 12px 0 20px，零生硬底线
+			ui.Row(c).
+				FillWidth().
+				Height(56).
+				Padding(0, 12, 0, 20).
+				AlignItems(ui.Center).
+				Justify(ui.SpaceBetween).
+				Gap(8).
+				Shrink(0).
+				Children(func() {
+					H3(c, opts.Title)
+					IconButton(c, icons.X, "关闭抽屉", IconButtonOptions{
+						Size:    SizeSM,
+						Round:   true,
+						OnClick: func() { *open = false },
+					})
 				})
-			})
-			Divider(c)
+			// 对齐 .sn-drawer .sn-bd：padding 4px 20px 20px, gap 16px
 			ScrollArea(c, func() {
 				if body != nil {
-					ui.Column(c).Gap(12).Children(body)
+					ui.Column(c).
+						FillWidth().
+						Padding(4, 20, 20, 20).
+						Gap(16).
+						Children(body)
 				}
 			}).Grow(1)
+			// 对齐 .sn-drawer .sn-ft：padding 14px 20px，无生硬分隔线
 			if opts.Footer != nil {
-				Divider(c)
-				ui.Row(c).AlignItems(ui.Center).Justify(ui.End).Gap(8).Children(opts.Footer)
+				ui.Row(c).
+					FillWidth().
+					Padding(14, 20).
+					AlignItems(ui.Center).
+					Justify(ui.End).
+					Gap(8).
+					Shrink(0).
+					Children(opts.Footer)
 			}
 		})
+
+		if panel.PressedOutside() {
+			*open = false
+		}
 	})
+	return panelEl
 }
 
-// Popover 锚点弹出面板（自动贴靠并在窗口边界自动翻边防裁切）。
+// Popover 锚点弹出面板（自动贴靠并在窗口边界自动翻边防裁切，220ms EaseOutStrong 弹出 / 160ms EaseIn 收起）。
 func Popover(c *ui.Context, anchor ui.Element, open *bool, width float32, fn func()) ui.Element {
 	if open == nil {
 		return ui.Element{}
@@ -248,7 +538,7 @@ type MenuItemDef struct {
 	OnClick   func()
 }
 
-// MenuButton 带 Satin 浮层菜单的按钮（支持键盘导航、快捷键提示与危险项）。
+// MenuButton 带 Satin 浮层菜单的按钮（支持键盘导航、箭头 180° 旋转、快捷键提示与危险项）。
 func MenuButton(c *ui.Context, label string, open *bool, items []MenuItemDef, opts ...ButtonOptions) ui.Element {
 	tok := theme.Of(c)
 	parts := ui.MenuBase(c, open)
@@ -256,8 +546,10 @@ func MenuButton(c *ui.Context, label string, open *bool, items []MenuItemDef, op
 	if len(opts) > 0 {
 		bo = opts[0]
 	}
+	isOpen := open != nil && *open
 	padX, fs, icSz, height, rad := buttonMetrics(bo.Size, tok)
-	bg, fg, border := buttonColors(tok, bo.Variant, parts.Trigger.Hovered(), parts.Trigger.Pressed(), bo.Disabled)
+	bg, fg, border := buttonColors(tok, bo.Variant, parts.Trigger.Hovered(), parts.Trigger.Pressed() || isOpen, bo.Disabled)
+	scale := motion.PressScale(parts.Trigger, !bo.Disabled && parts.Trigger.Pressed(), theme.PressScaleText)
 	parts.Trigger.
 		Height(height).
 		Padding(0, padX).
@@ -266,9 +558,10 @@ func MenuButton(c *ui.Context, label string, open *bool, items []MenuItemDef, op
 		Gap(6).
 		Radius(rad).
 		Background(bg).
+		Scale(scale, scale).
 		Shrink(0).
 		Cursor(ui.CursorPointer).
-		Transition(motion.HoverColors())
+		Transition(motion.ButtonTransition())
 	if border.A > 0 {
 		parts.Trigger.Border(1, border)
 	}
@@ -277,7 +570,13 @@ func MenuButton(c *ui.Context, label string, open *bool, items []MenuItemDef, op
 			icons.View(c, bo.Icon, icSz, fg)
 		}
 		ui.Text(c, label).FontSize(fs).FontWeight(500).TextColor(fg).SingleLine()
-		icons.View(c, icons.ChevronDown, 13, fg)
+		rot := parts.Trigger.AnimateWith("sn-mb-chev", boolF(isOpen)*180, 200*time.Millisecond, motion.EaseOutStrong)
+		if motion.Reduced(c) {
+			rot = boolF(isOpen) * 180
+		}
+		ui.Box(c).Size(13, 13).Center().Rotate(rot).TransformOrigin(0.5, 0.5).Shrink(0).Children(func() {
+			icons.View(c, icons.ChevronDown, 13, fg)
+		})
 	})
 
 	parts.Popup(func(panel ui.Element) {
@@ -340,7 +639,7 @@ func MenuButton(c *ui.Context, label string, open *bool, items []MenuItemDef, op
 	return parts.Trigger
 }
 
-// Tooltip 为目标元素挂接 Satin 反色悬停提示（自动避边，Esc 收起）。
+// Tooltip 为目标元素挂接 Satin 反色悬停提示（自动避边，Esc 收起，200ms EaseOutStrong 浮现）。
 func Tooltip(c *ui.Context, anchor ui.Element, text string, shortcut ...string) ui.Element {
 	if text == "" {
 		return ui.Element{}
@@ -375,24 +674,52 @@ type CmdItem struct {
 	Action   func()
 }
 
-// CmdK 命令面板（⌘K 唤起，顶部输入实时过滤、无结果克制空态、点击或回车执行并关闭）。
+// CmdK 命令面板（⌘K 唤起，顶部 14% 居中，平级 Overlay 独立遮罩淡入 + 240ms 上缘微落入场 / 120ms 利落退场）。
 func CmdK(c *ui.Context, open *bool, query *string, items []CmdItem) ui.Element {
-	if open == nil {
+	if open == nil || !*open {
 		return ui.Element{}
 	}
 	tok := theme.Of(c)
-	return ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
-		backdrop.Background(tok.Scrim)
-		panel = panel.
-			Width(520).
-			MaxWidthPercent(92).
+	scrim := ui.RGBA(0, 0, 0, 0.08)
+	if tok.Dark {
+		scrim = ui.RGBA(0, 0, 0, 0.35)
+	}
+	baseKey := fmt.Sprintf("sn-cmdk-%p", open)
+
+	var panelEl ui.Element
+	ui.Overlay(c, func() {
+		ui.Box(c).
+			Key(baseKey + "-scrim").
+			Absolute().
+			Left(0).Top(0).Right(0).Bottom(0).
+			Background(scrim).
+			Transition(motion.BackdropFade())
+
+		vw, vh := c.Size()
+		w := min(float32(540), max(float32(280), vw-32))
+		topY := max(float32(48), vh*0.14)
+
+		panel := ui.Column(c).
+			Key(baseKey + "-panel").
+			Role(ui.RoleDialog).
+			Label("命令面板").
+			Absolute().
+			Left((vw - w) / 2).
+			Top(topY).
+			Width(w).
 			MaxHeight(440).
 			Radius(tok.Radii.XL).
 			Background(tok.Overlay).
 			Border(1, tok.CardLine).
 			Clip().
-			Transition(motion.Dialog())
+			Modal().
+			Transition(motion.CmdK())
 		theme.ApplyShadows(panel, tok.Shadow.E2)
+		panelEl = panel
+
+		if panel.OverlayShortcut(0, ui.KeyEscape) {
+			*open = false
+		}
 
 		q := ""
 		if query != nil {
@@ -478,60 +805,187 @@ func CmdK(c *ui.Context, open *bool, query *string, items []CmdItem) ui.Element 
 				})
 			}).MaxHeight(340)
 		})
+
+		if panel.PressedOutside() {
+			*open = false
+		}
+	})
+	return panelEl
+}
+
+// ToastAction 定义 Toast 胶囊右侧的轻量操作按钮。
+type ToastAction struct {
+	Label   string
+	Primary bool // true 使用柔和填充胶囊，false 使用透明幽灵胶囊
+	OnClick func()
+}
+
+// ToastOverlay 在窗口顶层 Overlay 底部居中展示 Satin 液态轻提示胶囊：
+// 始终浮于抽屉/弹窗之上，0px 布局位移，100% 触发 380ms EaseOvershoot 弹性浮入与 200ms EaseIn 缩隐退场。
+func ToastOverlay(c *ui.Context, visible bool, tone Tone, message string, actions ...ToastAction) {
+	if !visible {
+		return
+	}
+	ui.Overlay(c, func() {
+		ui.Row(c).
+			Key("sn-toast-overlay").
+			Absolute().
+			Left(0).
+			Right(0).
+			Bottom(20).
+			Justify(ui.Center).
+			Transition(motion.Toast()).
+			Children(func() {
+				ToastCardActions(c, tone, message, actions...)
+			})
 	})
 }
 
-// ToastCard 渲染独立轻提示卡片（对齐 Web feedback.css .sn-toast-in：40px 高、12px 圆角、深底高对比语义色、带柔和底的动作按钮）。
+// ToastCard 渲染独立轻提示胶囊（严格对齐 Web feedback.css .sn-toast-in + feedback.js 380ms 弹性浮入与 200ms 缩隐退场）。
 func ToastCard(c *ui.Context, tone Tone, message string, actionLabel string, onAction func()) ui.Element {
+	var actions []ToastAction
+	if actionLabel != "" {
+		actions = []ToastAction{{Label: actionLabel, Primary: true, OnClick: onAction}}
+	}
+	return ToastCardActions(c, tone, message, actions...)
+}
+
+// ToastCardActions 渲染支持主/次双动作的 Satin 液态轻提示胶囊（对齐 feedback.css .sn-toast-in + feedback.js 380ms 过冲弹入）。
+func ToastCardActions(c *ui.Context, tone Tone, message string, actions ...ToastAction) ui.Element {
 	tok := theme.Of(c)
 	ic := icons.Info
-	icCol := ui.RGBA(255, 255, 255, 0.72)
+	icCol := tok.TextSecondary
+	icBg := tok.FillSubtle
 	switch tone {
 	case ToneSuccess:
-		ic, icCol = icons.CircleCheck, ui.Hex("#30d158")
+		ic = icons.CircleCheck
+		if tok.Dark {
+			icCol = ui.Hex("#30d158")
+			icBg = ui.RGBA(48, 209, 88, 0.18)
+		} else {
+			icCol = ui.Hex("#16a34a")
+			icBg = ui.RGBA(22, 163, 74, 0.13)
+		}
 	case ToneWarning:
-		ic, icCol = icons.TriangleAlert, ui.Hex("#ffd60a")
+		ic = icons.TriangleAlert
+		icCol = tok.Warning
+		icBg = tok.Warning.Alpha(0.14)
 	case ToneDanger:
-		ic, icCol = icons.CircleAlert, ui.Hex("#ff6961")
+		ic = icons.CircleAlert
+		if tok.Dark {
+			icCol = ui.Hex("#ff6961")
+			icBg = ui.RGBA(255, 105, 97, 0.18)
+		} else {
+			icCol = ui.Hex("#dc2626")
+			icBg = ui.RGBA(239, 68, 68, 0.13)
+		}
+	case ToneAccent:
+		ic = icons.Info
+		if tok.Dark {
+			icCol = ui.Hex("#60a5fa")
+			icBg = ui.RGBA(96, 165, 250, 0.18)
+		} else {
+			icCol = ui.Hex("#2563eb")
+			icBg = ui.RGBA(59, 130, 246, 0.13)
+		}
+	default:
+		if tok.Dark {
+			icBg = ui.RGBA(255, 255, 255, 0.09)
+		}
 	}
-	padR := float32(14)
-	if actionLabel != "" {
-		padR = 6
+
+	padR := float32(16)
+	if len(actions) > 0 {
+		padR = 7
+	}
+	pillBg := ui.RGBA(255, 255, 255, 0.94)
+	if tok.Dark {
+		pillBg = ui.RGBA(28, 29, 36, 0.92)
 	}
 	el := ui.Row(c).
-		Height(40).
+		Height(42).
 		AlignItems(ui.Center).
 		Gap(10).
-		Padding(0, padR, 0, 12).
-		Radius(tok.Radii.LG).
-		Background(tok.TooltipBg).
+		Padding(0, padR, 0, 9).
+		Radius(tok.Radii.Full).
+		Background(pillBg).
 		Shrink(0).
-		Transition(motion.SmallFade())
+		Transition(motion.Toast())
 	if tok.Dark {
-		el = el.Border(1, ui.RGBA(255, 255, 255, 0.09))
+		el = el.
+			Border(1, ui.RGBA(255, 255, 255, 0.10)).
+			InsetShadow(0, 1, 0, 0, ui.RGBA(255, 255, 255, 0.14)).
+			Shadow(0, 16, 38, -10, ui.RGBA(0, 0, 0, 0.72))
+	} else {
+		el = el.
+			Border(1, ui.RGBA(15, 23, 42, 0.07)).
+			InsetShadow(0, 1, 0, 0, ui.RGBA(255, 255, 255, 0.96)).
+			Shadow(0, 12, 32, -10, ui.RGBA(15, 23, 42, 0.16)).
+			Shadow(0, 2, 6, 0, ui.RGBA(15, 23, 42, 0.05))
 	}
-	el = el.Shadow(0, 10, 26, 0, ui.RGBA(0, 0, 0, 0.18)).Shadow(0, 2, 6, 0, ui.RGBA(0, 0, 0, 0.08))
 	el.Children(func() {
-		icons.View(c, ic, 16, icCol)
-		ui.Text(c, message).FontSize(tok.Type.Small).FontWeight(500).TextColor(tok.TooltipFg).SingleLine()
-		if actionLabel != "" {
-			b := ui.ButtonBase(c).
-				Height(28).
-				Padding(0, 10).
-				Center().
-				Radius(tok.Radii.MD).
-				Background(ui.RGBA(255, 255, 255, 0.11)).
-				Cursor(ui.CursorPointer).
-				Transition(motion.HoverColors())
-			if b.Hovered() {
-				b = b.Background(ui.RGBA(255, 255, 255, 0.18))
-			}
-			b.Children(func() {
-				ui.Text(c, actionLabel).FontSize(tok.Type.Small).FontWeight(600).TextColor(tok.TooltipFg).SingleLine()
+		// 24×24 圆形语义柔底图标槽（.sn-ico）
+		ui.Box(c).
+			Size(24, 24).
+			Radius(12).
+			Background(icBg).
+			Center().
+			Shrink(0).
+			Children(func() {
+				icons.View(c, ic, 14, icCol)
 			})
-			if b.Clicked() && onAction != nil {
-				onAction()
-			}
+		ui.Text(c, message).
+			FontSize(tok.Type.Small).
+			FontWeight(500).
+			TextColor(tok.TextPrimary).
+			SingleLine()
+
+		if len(actions) > 0 {
+			ui.Row(c).AlignItems(ui.Center).Gap(4).Margin(0, 0, 0, 2).Shrink(0).Children(func() {
+				for _, act := range actions {
+					if act.Label == "" {
+						continue
+					}
+					a := act
+					b := ui.ButtonBase(c).
+						Height(28).
+						Padding(0, 11).
+						Center().
+						Radius(tok.Radii.Full).
+						Cursor(ui.CursorPointer).
+						Transition(motion.HoverColors())
+					bg := ui.Transparent
+					fg := tok.TextSecondary
+					if a.Primary {
+						fg = tok.TextPrimary
+						if tok.Dark {
+							bg = ui.RGBA(255, 255, 255, 0.12)
+						} else {
+							bg = tok.FillSubtle
+						}
+					}
+					if b.Hovered() {
+						fg = tok.TextPrimary
+						if tok.Dark {
+							bg = ui.RGBA(255, 255, 255, 0.20)
+						} else {
+							bg = tok.FillActive
+						}
+					}
+					scale := motion.PressScale(b, b.Pressed(), theme.PressScaleText)
+					b = b.Background(bg).Scale(scale, scale)
+					b.Children(func() {
+						ui.Text(c, a.Label).
+							FontSize(tok.Type.Caption).
+							FontWeight(600).
+							TextColor(fg).
+							SingleLine()
+					})
+					if b.Clicked() && a.OnClick != nil {
+						a.OnClick()
+					}
+				}
+			})
 		}
 	})
 	return el

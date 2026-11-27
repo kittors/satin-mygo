@@ -191,7 +191,10 @@ func CheckSource(filename string, src []byte) ([]Finding, error) {
 	hasViewFn := false
 	hasThemeUse := false
 	hasSatinUse := false
+	hasMaxWidth := false
+	hasCenterAlign := false
 	var firstViewPos token.Pos
+	var firstMaxWidthPos token.Pos
 
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch x := n.(type) {
@@ -223,6 +226,23 @@ func CheckSource(filename string, src []byte) ([]Finding, error) {
 				}
 				if pkg == "satin" || pkg == "chat" || pkg == "table" || pkg == "recipes" || pkg == "avatars" {
 					hasSatinUse = true
+				}
+				if name == "MaxWidth" {
+					hasMaxWidth = true
+					if firstMaxWidthPos == token.NoPos {
+						firstMaxWidthPos = x.Pos()
+					}
+				}
+				if name == "Center" || (name == "AlignItems" && len(x.Args) == 1) {
+					hasCenterAlign = true
+				}
+				// 0. 防呆：MyGo ui.RGBA 第 4 参数 alpha 为 0..1 浮点，误传 >1 整数会被截断成 100% 不透明
+				if pkg == "ui" && name == "RGBA" && len(x.Args) == 4 {
+					if lit, ok := x.Args[3].(*ast.BasicLit); ok && (lit.Kind == token.INT || lit.Kind == token.FLOAT) {
+						if v, err := strconv.ParseFloat(lit.Value, 64); err == nil && v > 1.0 {
+							add(lit.Pos(), "rgba-alpha-range", "ideal", "error", fmt.Sprintf("ui.RGBA 第 4 参数 alpha=%g 必须在 0..1 范围内（非 0..255）", v))
+						}
+					}
 				}
 
 				// 1. 根源「假」：严禁调用 ui.Avatar 生成文字头像
@@ -319,6 +339,10 @@ func CheckSource(filename string, src []byte) ([]Finding, error) {
 	// 12. 根源「只在理想条件下成立」：包含 UI 视图函数的业务文件必须接入 Satin 主题令牌（防止漏接浅/深主题）
 	if hasViewFn && !hasThemeUse && !hasSatinUse {
 		add(firstViewPos, "require-theme-apply", "ideal", "error", "UI 视图未调用 theme.Apply(c) / theme.Of(c) 且未使用 Satin 组件，无法统一字阶、圆角与浅/深主题")
+	}
+	// 13. 根源「只在理想条件下成立」：窄栏 MaxWidth 需配合外层 AlignItems(ui.Center) 或 Center() 防止宽屏贴左
+	if hasViewFn && hasMaxWidth && !hasCenterAlign {
+		add(firstMaxWidthPos, "narrow-layout-center", "ideal", "warn", "使用了 MaxWidth(...) 限制内容宽度，请确保外层列调用 AlignItems(ui.Center) 或 Center()，避免宽屏下内容贴死左侧")
 	}
 
 	return out, nil
