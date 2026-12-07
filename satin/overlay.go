@@ -373,9 +373,9 @@ func Drawer(c *ui.Context, open *bool, opts DrawerOptions, body func()) ui.Eleme
 	if w <= 0 {
 		w = 400
 	}
-	scrim := ui.RGBA(0, 0, 0, 0.12)
+	scrim := ui.RGBA(0, 0, 0, 0.20)
 	if tok.Dark {
-		scrim = ui.RGBA(0, 0, 0, 0.40)
+		scrim = ui.RGBA(0, 0, 0, 0.48)
 	}
 	baseKey := fmt.Sprintf("sn-drw-%p", open)
 
@@ -389,26 +389,24 @@ func Drawer(c *ui.Context, open *bool, opts DrawerOptions, body func()) ui.Eleme
 			Background(scrim).
 			Transition(motion.BackdropFade())
 
-		// 直接子节点 2：整块不透明悬浮抽屉面板（父为 Overlay，100% 触发 320ms 整幅滑入与 220ms 整幅滑出）
+		// 直接子节点 2：全高贴边抽屉面板（0px 顶底缝隙避免切碎底层顶栏按钮，保留精致 1px 边线与 E2 柔影）
 		panel := ui.Column(c).
 			Key(baseKey + "-panel").
 			Role(ui.RoleDialog).
 			Label(opts.Title).
 			Absolute().
-			Top(8).
-			Bottom(8).
+			Top(0).
+			Bottom(0).
 			Width(w).
 			MaxWidthPercent(90).
-			Radius(tok.Radii.XL).
 			Background(tok.Overlay).
-			Border(1, tok.CardLine).
 			Clip().
 			Modal().
 			Transition(motion.Drawer(!opts.Left))
 		if opts.Left {
-			panel = panel.Left(8)
+			panel = panel.Left(0).BorderWidth(0, 1, 0, 0).BorderColor(tok.CardLine)
 		} else {
-			panel = panel.Right(8)
+			panel = panel.Right(0).BorderWidth(0, 0, 0, 1).BorderColor(tok.CardLine)
 		}
 		theme.ApplyShadows(panel, tok.Shadow.E2)
 		panelEl = panel

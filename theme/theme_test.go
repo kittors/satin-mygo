@@ -58,9 +58,9 @@ func TestResolve30Combinations(t *testing.T) {
 	if def.Radii.Button != theme.ButtonRadiusPill {
 		t.Fatalf("默认按钮圆角应为胶囊 %g，实际 %g", theme.ButtonRadiusPill, def.Radii.Button)
 	}
-	// 验证系统深浅跟随
+	// 验证系统深浅跟随（丝绒石墨 #121215）
 	sysDark := theme.Resolve(theme.Config{Mode: theme.ModeSystem}, true)
-	if !sysDark.Dark || sysDark.Canvas != (ui.Color{R: 0, G: 0, B: 0, A: 255}) {
+	if !sysDark.Dark || sysDark.Canvas != (ui.Color{R: 18, G: 18, B: 21, A: 255}) {
 		t.Fatalf("系统深色跟随失败: dark=%v canvas=%v", sysDark.Dark, sysDark.Canvas)
 	}
 	// 验证自定义品牌色自动推导高对比度前景色

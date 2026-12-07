@@ -225,10 +225,16 @@ func Sidebar(c *ui.Context, width float32, active *string, sections []SidebarSec
 									Transition(motion.HoverColors())
 
 								bg := ui.Transparent
+								var border ui.Color
 								fg := tok.TextSecondary
 								weight := 400
 								if on {
-									bg = tok.FillActive
+									bg = tok.Raised
+									border = tok.CardLine
+									if tok.Dark {
+										bg = tok.Overlay
+										border = tok.LineSubtle
+									}
 									fg = tok.TextPrimary
 									weight = 500
 								} else if btn.Hovered() {
@@ -236,6 +242,9 @@ func Sidebar(c *ui.Context, width float32, active *string, sections []SidebarSec
 									fg = tok.TextPrimary
 								}
 								btn = btn.Background(bg)
+								if border.A > 0 {
+									btn = btn.Border(1, border)
+								}
 								btn.Children(func() {
 									ui.Row(c).AlignItems(ui.Center).Gap(10).Grow(1).Shrink(1).Children(func() {
 										if it.Icon != "" {
@@ -244,17 +253,13 @@ func Sidebar(c *ui.Context, width float32, active *string, sections []SidebarSec
 										ui.Text(c, it.Label).FontSize(tok.Type.Small).FontWeight(weight).TextColor(fg).SingleLine()
 									})
 									if it.Badge != "" {
-										ui.Box(c).
-											MinWidth(18).
-											Height(18).
-											Padding(0, 6).
-											Radius(9).
-											Background(tok.FillActive).
-											Center().
-											Shrink(0).
-											Children(func() {
-												ui.Text(c, it.Badge).FontSize(tok.Type.Micro).FontWeight(600).FontFeatures("tnum").TextColor(tok.TextPrimary).SingleLine()
-											})
+										ui.Text(c, it.Badge).
+											FontSize(tok.Type.Caption).
+											FontWeight(400).
+											FontFeatures("tnum").
+											TextColor(tok.TextTertiary).
+											SingleLine().
+											Shrink(0)
 									}
 								})
 								if btn.Clicked() && active != nil {

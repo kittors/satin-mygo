@@ -162,9 +162,12 @@ func Switch(c *ui.Context, on *bool, label string, disabled ...bool) ui.Element 
 		knobShadow := ui.RGBA(0, 0, 0, 0.25)
 		knobLine := ui.RGBA(0, 0, 0, 0.06)
 		if tok.Dark && active {
-			knobColor = ui.Hex("#1c1c1e")
-			knobShadow = ui.RGBA(0, 0, 0, 0.40)
-			knobLine = ui.Transparent
+			accLuma := (0.299*float64(tok.Accent.R) + 0.587*float64(tok.Accent.G) + 0.114*float64(tok.Accent.B)) / 255.0
+			if accLuma > 0.72 {
+				knobColor = ui.Hex("#1c1c1e")
+				knobShadow = ui.RGBA(0, 0, 0, 0.40)
+				knobLine = ui.Transparent
+			}
 		}
 		track := ui.Box(c).
 			Size(36, 20).

@@ -886,20 +886,45 @@ func toGoIdent(kebab string) string {
 	return b.String()
 }
 
+func readFirstExisting(paths ...string) ([]byte, error) {
+	var lastErr error
+	for _, p := range paths {
+		data, err := os.ReadFile(p)
+		if err == nil {
+			return data, nil
+		}
+		lastErr = err
+	}
+	return nil, lastErr
+}
+
 func generateIcons(srcDir, root string) error {
-	data, err := os.ReadFile(filepath.Join(srcDir, "packages", "satin-ui", "src", "icons.js"))
+	data, err := readFirstExisting(
+		filepath.Join(srcDir, "packages", "satin-ui", "src", "foundation", "icons.js"),
+		filepath.Join(srcDir, "packages", "satin-ui", "src", "icons.js"),
+	)
 	if err != nil {
 		return err
 	}
-	re := regexp.MustCompile(`"([a-z0-9-]+)"\s*:\s*'([^']+)'`)
-	matches := re.FindAllStringSubmatch(string(data), -1)
-	if len(matches) < 100 {
-		return fmt.Errorf("提取图标过少: %d", len(matches))
-	}
+	reSingle := regexp.MustCompile(`"([a-z0-9-]+)"\s*:\s*'([^']+)'`)
+	reDouble := regexp.MustCompile(`"([a-z0-9-]+)"\s*:\s*("(?:\\.|[^"\\])*")`)
 	type item struct{ name, ident, inner string }
 	var items []item
-	for _, m := range matches {
-		items = append(items, item{name: m[1], ident: toGoIdent(m[1]), inner: m[2]})
+	if matches := reSingle.FindAllStringSubmatch(string(data), -1); len(matches) >= 100 {
+		for _, m := range matches {
+			items = append(items, item{name: m[1], ident: toGoIdent(m[1]), inner: m[2]})
+		}
+	} else {
+		for _, m := range reDouble.FindAllStringSubmatch(string(data), -1) {
+			unq, uerr := strconv.Unquote(m[2])
+			if uerr != nil {
+				continue
+			}
+			items = append(items, item{name: m[1], ident: toGoIdent(m[1]), inner: unq})
+		}
+	}
+	if len(items) < 100 {
+		return fmt.Errorf("提取图标过少: %d", len(items))
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].name < items[j].name })
 
@@ -941,7 +966,10 @@ func generateIcons(srcDir, root string) error {
 // ============================================================================
 
 func generateAvatars(srcDir, root string) error {
-	data, err := os.ReadFile(filepath.Join(srcDir, "packages", "satin-ui", "src", "avatar-presets.js"))
+	data, err := readFirstExisting(
+		filepath.Join(srcDir, "packages", "satin-ui", "src", "data", "avatar-presets.js"),
+		filepath.Join(srcDir, "packages", "satin-ui", "src", "avatar-presets.js"),
+	)
 	if err != nil {
 		return err
 	}
