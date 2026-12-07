@@ -3,6 +3,7 @@ package flow_test
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/kittors/satin-mygo/flow"
 	"github.com/kittors/satin-mygo/internal/uitest"
@@ -23,12 +24,15 @@ func TestFlowCanvasSelectAndZoom(t *testing.T) {
 		{From: "shots", To: "render"},
 		{From: "audio", To: "render"},
 	}
-	st := flow.State{SelectedID: "shots"}
+	st := flow.NewState("shots")
 
-	tt := uitest.New(760, 420, func(c *ui.Context) {
-		tok := theme.Apply(c)
-		ui.Box(c).Fill().Background(tok.Canvas).Padding(16).Children(func() {
-			flow.View(c, &st, nodes, edges, flow.Options{Height: 380, Minimap: true})
+	tt := uitest.New(760, 420, func() {
+		theme.Apply()
+		ui.Box().Style(
+			s.Width(s.Fill), s.Height(s.Fill), s.Padding(16),
+			theme.Style(func(tok *theme.Tokens) s.Attr { return s.Background(tok.Canvas) }),
+		).Children(func() {
+			flow.View(st, nodes, edges, flow.Options{Height: 380, Minimap: true})
 		})
 	})
 
@@ -39,15 +43,16 @@ func TestFlowCanvasSelectAndZoom(t *testing.T) {
 		t.Fatalf("点击节点「成片预览」失败: %v", err)
 	}
 	tt.Frame()
-	if st.SelectedID != "render" {
-		t.Errorf("SelectedID 应切换为 render，实际 %q", st.SelectedID)
+	if st.SelectedID.Peek() != "render" {
+		t.Errorf("SelectedID 应切换为 render，实际 %q", st.SelectedID.Peek())
 	}
 
 	if err := tt.Click("放大画布"); err != nil {
 		t.Fatalf("点击放大画布失败: %v", err)
 	}
 	tt.Frame()
-	if st.Zoom <= 1 {
-		t.Errorf("放大后 Zoom 应 > 1，实际 %v", st.Zoom)
+	if st.Zoom.Peek() <= 1 {
+		t.Errorf("放大后 Zoom 应 > 1，实际 %v", st.Zoom.Peek())
 	}
+	uitest.AssertClean(t, tt)
 }

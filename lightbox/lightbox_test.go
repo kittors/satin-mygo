@@ -4,7 +4,9 @@ import (
 	"image"
 	"image/color"
 	"testing"
+	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/kittors/satin-mygo/internal/uitest"
 	"github.com/kittors/satin-mygo/lightbox"
@@ -31,18 +33,21 @@ func TestLightboxOpenZoomSwitchAndClose(t *testing.T) {
 		{Src: makeSampleBitmap(color.RGBA{34, 42, 56, 255}, color.RGBA{56, 68, 86, 255}), Caption: "雨夜站台 · 远景"},
 		{Src: makeSampleBitmap(color.RGBA{52, 64, 54, 255}, color.RGBA{76, 92, 78, 255}), Caption: "候车厅走廊 · 中景"},
 	}
-	var st lightbox.State
+	st := lightbox.NewState()
 
-	tt := uitest.New(760, 480, func(c *ui.Context) {
-		tok := theme.Apply(c)
-		ui.Column(c).Fill().AlignItems(ui.Start).Background(tok.Canvas).Padding(24).Gap(12).Children(func() {
-			satin.H3(c, "看图预览测试")
-			satin.Button(c, "查看大图", satin.ButtonOptions{
+	tt := uitest.New(760, 480, func() {
+		theme.Apply()
+		ui.Column().Style(
+			s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Start), s.Padding(24), s.Gap(12),
+			theme.Style(func(tok *theme.Tokens) s.Attr { return s.Background(tok.Canvas) }),
+		).Children(func() {
+			satin.H3("看图预览测试")
+			satin.Button("查看大图", satin.ButtonOptions{
 				Variant: satin.ButtonPrimary,
 				OnClick: func() { st.OpenAt(0) },
 			})
 		})
-		lightbox.View(c, &st, items)
+		lightbox.View(st, items)
 	})
 
 	cam := uitest.NewCam(t, tt, 2)
@@ -51,35 +56,36 @@ func TestLightboxOpenZoomSwitchAndClose(t *testing.T) {
 	if err := tt.Click("查看大图"); err != nil {
 		t.Fatalf("打开看图失败: %v", err)
 	}
-	tt.Advance(200 * 1e6)
+	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
-	if !st.Open || !tt.HasText("1 / 2") {
-		t.Fatalf("看图器未正常打开: open=%v", st.Open)
+	if !st.Open.Peek() || !tt.HasText("1 / 2") {
+		t.Fatalf("看图器未正常打开: open=%v", st.Open.Peek())
 	}
 	cam.Shot("lightbox-open")
 
 	// 放大与切到下一张
 	_ = tt.Click("放大")
-	tt.Advance(180 * 1e6)
+	tt.Advance(180 * time.Millisecond)
 	tt.Frame()
-	if st.Zoom <= 1 {
-		t.Errorf("放大后 Zoom 应 > 1，实际 %v", st.Zoom)
+	if st.Zoom.Peek() <= 1 {
+		t.Errorf("放大后 Zoom 应 > 1，实际 %v", st.Zoom.Peek())
 	}
 	_ = tt.Click("下一张")
 	tt.Frame()
-	if st.Index != 1 || !tt.HasText("2 / 2") {
-		t.Errorf("切图失败: idx=%d", st.Index)
+	if st.Index.Peek() != 1 || !tt.HasText("2 / 2") {
+		t.Errorf("切图失败: idx=%d", st.Index.Peek())
 	}
 
 	// 按 Esc 关闭后原页内容 0 位移复原
 	tt.Key(0, ui.KeyEscape)
-	tt.Advance(220 * 1e6)
+	tt.Advance(220 * time.Millisecond)
 	tt.Frame()
-	if st.Open {
+	if st.Open.Peek() {
 		t.Errorf("按 Esc 后看图器应关闭")
 	}
 	after := tt.Image()
 	if diff := uitest.PixelDiffRatio(before, after); diff > 0.005 {
 		t.Errorf("关闭看图后原画面残留/位移，像素差异=%.4f", diff)
 	}
+	uitest.AssertClean(t, tt)
 }

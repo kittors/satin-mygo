@@ -3,6 +3,7 @@ package theme_test
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/kittors/satin-mygo/theme"
 )
@@ -60,29 +61,49 @@ func TestResolve30Combinations(t *testing.T) {
 	}
 	// 验证系统深浅跟随（丝绒石墨 #121215）
 	sysDark := theme.Resolve(theme.Config{Mode: theme.ModeSystem}, true)
-	if !sysDark.Dark || sysDark.Canvas != (ui.Color{R: 18, G: 18, B: 21, A: 255}) {
+	if !sysDark.Dark || sysDark.Canvas != s.RGB(18, 18, 21) {
 		t.Fatalf("系统深色跟随失败: dark=%v canvas=%v", sysDark.Dark, sysDark.Canvas)
 	}
-	// 验证自定义品牌色自动推导高对比度前景色
-	brandLight := theme.Resolve(theme.Config{Mode: theme.ModeLight, Accent: ui.Hex("#0071E3")}, false)
+	// 验证自定义品牌色自动推导高对比度前景色且带有效 set 标志
+	brandLight := theme.Resolve(theme.Config{Mode: theme.ModeLight, Accent: s.Hex("#0071E3")}, false)
 	if cr := theme.ContrastRatio(brandLight.BtnOnPrimary, brandLight.BtnPrimary); cr < 4.5 {
 		t.Fatalf("品牌色 #0071E3 自动前景色对比度 %.2f < 4.5", cr)
 	}
+	if !brandLight.BtnPrimaryHover.IsSet() || !brandLight.BtnPrimaryActive.IsSet() {
+		t.Fatalf("mixSRGB 派生的悬停/按下色必须置位 IsSet()")
+	}
 }
 
-func TestScopedThemeWith(t *testing.T) {
+func TestScopedThemeWithAndSystemSwitch(t *testing.T) {
 	var outerDark, innerDark, afterDark bool
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c, theme.Config{Mode: theme.ModeLight})
-		outerDark = theme.Of(c).Dark
-		theme.With(c, theme.Config{Mode: theme.ModeDark}, func() {
-			innerDark = theme.Of(c).Dark
-			ui.Text(c, "局部深色")
+	var observedDark bool
+	tt := ui.NewTester(func() {
+		theme.Apply(theme.Config{Mode: theme.ModeSystem})
+		outerDark = theme.Of().Dark
+		theme.With(theme.Config{Mode: theme.ModeDark}, func() {
+			innerDark = theme.Of().Dark
+			ui.Text("局部深色").Style(theme.Style(func(tok *theme.Tokens) s.Attr {
+				return s.TextColor(tok.TextPrimary)
+			}))
 		})
-		afterDark = theme.Of(c).Dark
+		afterDark = theme.Of().Dark
+		ui.Box().Style(theme.Style(func(tok *theme.Tokens) s.Attr {
+			observedDark = tok.Dark
+			return s.Background(tok.Canvas)
+		}))
 	}, 400, 300)
 	tt.Frame()
 	if outerDark || !innerDark || afterDark {
 		t.Fatalf("局部主题作用域异常: outer=%v inner=%v after=%v", outerDark, innerDark, afterDark)
+	}
+	if observedDark {
+		t.Fatalf("初始浅色下 observedDark 应为 false")
+	}
+	tt.SetDark(true)
+	if !observedDark {
+		t.Fatalf("SetDark(true) 后 ModeSystem 动态样式应响应切换为深色")
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Fatalf("发现未追踪读取: %v", u)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/kittors/satin-mygo/avatars"
 	"github.com/kittors/satin-mygo/internal/uitest"
@@ -39,11 +40,14 @@ func TestPresetAvatarsMatchWebAndRender(t *testing.T) {
 	}
 
 	// 渲染 12 张预设头像总览 + 小尺寸简化版 + 叠放头像组（浅深 2× 截图）
-	tt := uitest.New(560, 260, func(c *ui.Context) {
-		tok := theme.Apply(c)
-		ui.Column(c).Fill().Background(tok.Canvas).Padding(20).Gap(16).Children(func() {
+	tt := uitest.New(560, 260, func() {
+		theme.Apply()
+		ui.Column().Style(
+			s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Gap(16),
+			theme.Style(func(tok *theme.Tokens) s.Attr { return s.Background(tok.Canvas) }),
+		).Children(func() {
 			// 第一排：12 张 36px 完整版（带几个状态点）
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				for i, id := range ids {
 					st := avatars.StatusNone
 					if i == 0 {
@@ -53,13 +57,13 @@ func TestPresetAvatarsMatchWebAndRender(t *testing.T) {
 					} else if i == 6 {
 						st = avatars.StatusAway
 					}
-					avatars.View(c, avatars.Options{ID: id, Size: 36, Status: st})
+					avatars.View(avatars.Options{ID: id, Size: 36, Status: st})
 				}
 			})
 			// 第二排：12 张 22px 简化版（<=24px）
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				for _, id := range ids {
-					avatars.View(c, avatars.Options{ID: id, Size: 22})
+					avatars.View(avatars.Options{ID: id, Size: 22})
 				}
 			})
 			// 第三排：叠放头像组
@@ -67,9 +71,10 @@ func TestPresetAvatarsMatchWebAndRender(t *testing.T) {
 			for _, name := range []string{"林知远", "陈默", "苏晚晴", "陆川", "许愿", "江白", "顾宁", "沈清"} {
 				grp = append(grp, avatars.Options{Seed: name})
 			}
-			avatars.Group(c, grp, 32, 5)
+			avatars.Group(grp, 32, 5)
 		})
 	})
 	cam := uitest.NewCam(t, tt, 2)
 	cam.LightDark("avatars-12")
+	uitest.AssertClean(t, tt)
 }

@@ -3,6 +3,7 @@ package icons_test
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/kittors/satin-mygo/icons"
 	"github.com/kittors/satin-mygo/icons/registry"
@@ -20,7 +21,7 @@ func TestAllIconsParseAndRender(t *testing.T) {
 		if !ok {
 			t.Fatalf("registry.ByName(%q) 失败", n)
 		}
-		if s := icons.SVG(def); s == nil {
+		if sv := icons.SVG(def); sv == nil {
 			t.Fatalf("icons.SVG(%q) 返回 nil", n)
 		}
 	}
@@ -32,16 +33,27 @@ func TestAllIconsParseAndRender(t *testing.T) {
 		icons.Sparkles, icons.Play, icons.Pause, icons.Volume2,
 		icons.Sun, icons.Moon, icons.Trash2, icons.Workflow,
 	}
-	tt := uitest.New(360, 120, func(c *ui.Context) {
-		tok := theme.Apply(c)
-		ui.Box(c).Fill().Background(tok.Canvas).Padding(16).Children(func() {
-			ui.Row(c).Wrap().Gap(16).Padding(12).Radius(tok.Radii.LG).Background(tok.Raised).Border(1, tok.CardLine).Children(func() {
+	tt := uitest.New(360, 120, func() {
+		theme.Apply()
+		ui.Box().Style(
+			s.Width(s.Fill), s.Height(s.Fill), s.Padding(16),
+			theme.Style(func(tok *theme.Tokens) s.Attr { return s.Background(tok.Canvas) }),
+		).Children(func() {
+			ui.Row().Style(
+				s.Wrap(true), s.Gap(16), s.Padding(12), s.BorderWidth(1),
+				theme.Style(func(tok *theme.Tokens) s.Attr {
+					return s.Of(s.Radius(tok.Radii.LG), s.Background(tok.Raised), s.BorderColor(tok.CardLine))
+				}),
+			).Children(func() {
 				for _, ic := range sample {
-					icons.View(c, ic, 20, tok.TextPrimary)
+					icons.View(ic, 20).Style(theme.Style(func(tok *theme.Tokens) s.Attr {
+						return s.TextColor(tok.TextPrimary)
+					}))
 				}
 			})
 		})
 	})
 	cam := uitest.NewCam(t, tt, 2)
 	cam.LightDark("icons-sample")
+	uitest.AssertClean(t, tt)
 }

@@ -4,13 +4,14 @@
 //   - 0 表头竖线，表头 40px 同色底 + 1px 底横线，数据行 48px（紧凑 36px）+ 1px 行间细横线（末行无底线）；
 //   - 表头单行不折行、数字列等宽右对齐、点击表头排序、全选三态框 + 行勾选；
 //   - 空状态（带「清除筛选」）/ 加载中骨架 / 出错重试三套状态层；绝不显示调试耗时等 AI 味文案；
-//   - DataGrid 底层基于 MyGo ui.List O(1) 视口虚拟滚动，十万行瞬时渲染且保持 100% Satin 视觉。
+//   - DataGrid 底层基于 MyGo 1.0 ui.List O(1) 视口虚拟滚动，十万行瞬时渲染且保持 100% Satin 视觉。
 package table
 
 import (
 	"fmt"
 	"sort"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/kittors/satin-mygo/icons"
 	"github.com/kittors/satin-mygo/motion"
@@ -24,116 +25,205 @@ type Column[T any] struct {
 	Title    string
 	Width    float32
 	MinWidth float32
-	Align    ui.Align
+	Align    s.Alignment
 	Numeric  bool // true 时自动右对齐并建议在 Cell 内用等宽数字
 	Sortable bool
 	Fixed    bool
 	Less     func(a, b T) bool // 排序比较函数（升序）
-	Render   func(c *ui.Context, row T, index int)
+	Render   func(row T, index int)
 }
 
-// State 持有表格的跨帧滚动、排序与选中状态（存在应用状态结构体中）。
+// State 持有表格的跨组件排序与多选信号状态（零值可用，调用 NewState 亦可提前创建）。
 type State struct {
-	List     ui.ListState
-	Sort     ui.SortOrder
-	Selected map[string]bool
+	Sort     *ui.Signal[ui.SortOrder]
+	Selected *ui.Set[string]
+}
+
+// NewState 创建一个已初始化信号的表格状态。
+func NewState() *State {
+	return &State{
+		Sort:     ui.NewSignal(ui.SortOrder{}),
+		Selected: ui.NewSet[string](),
+	}
+}
+
+func ensureState(st *State) *State {
+	if st == nil {
+		return NewState()
+	}
+	if st.Sort == nil {
+		st.Sort = ui.NewSignal(ui.SortOrder{})
+	}
+	if st.Selected == nil {
+		st.Selected = ui.NewSet[string]()
+	}
+	return st
 }
 
 // Options 数据表格配置。
 type Options[T any] struct {
-	Key        func(T) string // 行唯一主键（用于勾选与稳定渲染）
-	Selectable bool           // 是否在最左侧显示勾选列（含表头全选框）
-	Compact    bool           // true 时行高 36px，否则默认 48px
-	Loading    bool
-	Error      string
-	EmptyTitle string
-	EmptyDesc  string
-	OnClear    func() // 空状态时显示「清除筛选」按钮
-	OnRetry    func() // 出错状态时显示「重试」按钮
-	OnRowClick func(row T, index int)
-	Height     float32 // DataGrid 固定视口高度（虚拟滚动必需，默认 360）
+	Key           func(T) string // 行唯一主键（用于勾选与稳定渲染）
+	Selectable    bool           // 是否在最左侧显示勾选列（含表头全选框）
+	Compact       bool           // true 时行高 36px，否则默认 48px
+	Loading       bool
+	LoadingSignal *ui.Signal[bool] // 可选响应式加载态信号
+	Error         string
+	ErrorSignal   *ui.Signal[string] // 可选响应式错误文案信号
+	EmptyTitle    string
+	EmptyDesc     string
+	OnClear       func() // 空状态时显示「清除筛选」按钮
+	OnRetry       func() // 出错状态时显示「重试」按钮
+	OnRowClick    func(row T, index int)
+	Height        float32 // DataGrid 固定视口高度（虚拟滚动必需，默认 360）
+}
+
+type indexedRow[T any] struct {
+	item    T
+	origIdx int
+	visIdx  int
+	isLast  bool
+	key     string
+}
+
+func readList[T any, V ui.ListValue[T]](v V) []T {
+	switch x := any(v).(type) {
+	case []T:
+		return x
+	case func() []T:
+		if x == nil {
+			return nil
+		}
+		return x()
+	case *ui.Signal[[]T]:
+		if x == nil {
+			return nil
+		}
+		return x.Get()
+	case *ui.Memo[[]T]:
+		if x == nil {
+			return nil
+		}
+		return x.Get()
+	case *ui.Async[[]T]:
+		if x == nil {
+			return nil
+		}
+		return x.Get()
+	default:
+		return nil
+	}
+}
+
+type tableViewState uint8
+
+const (
+	viewData tableViewState = iota
+	viewLoading
+	viewError
+	viewEmpty
+)
+
+func computeViewState[T any, V ui.ListValue[T]](rows V, opts Options[T]) tableViewState {
+	loading := opts.Loading
+	if opts.LoadingSignal != nil {
+		loading = opts.LoadingSignal.Get()
+	}
+	if loading {
+		return viewLoading
+	}
+	errMsg := opts.Error
+	if opts.ErrorSignal != nil {
+		errMsg = opts.ErrorSignal.Get()
+	}
+	if errMsg != "" {
+		return viewError
+	}
+	if len(readList[T](rows)) == 0 {
+		return viewEmpty
+	}
+	return viewData
+}
+
+func currentError[T any](opts Options[T]) string {
+	if opts.ErrorSignal != nil {
+		return opts.ErrorSignal.Peek()
+	}
+	return opts.Error
 }
 
 // DataGrid 虚拟化高性能数据表格（基于 ui.List O(1) 视口虚拟滚动，支持十万/百万行、表头排序、全选与三套状态层，严格无竖线）。
-func DataGrid[T any](c *ui.Context, st *State, cols []Column[T], rows []T, opts Options[T]) ui.Element {
-	tok := theme.Of(c)
+func DataGrid[T any, V ui.ListValue[T]](st *State, cols []Column[T], rows V, opts Options[T]) ui.Element {
+	st = ensureState(st)
 	h := opts.Height
 	if h <= 0 {
 		h = 360
 	}
-	if st == nil {
-		st = &State{}
-	}
-	if st.Selected == nil {
-		st.Selected = map[string]bool{}
-	}
+	rowH := rowHeight(opts.Compact)
 
-	wrap := ui.Column(c).
-		FillWidth().
-		Height(h).
-		Radius(tok.Radii.LG).
-		Background(tok.Raised).
-		Border(1, tok.LineSubtle).
-		Clip()
+	ordered := ui.NewMemoFunc(func() []indexedRow[T] {
+		return buildOrderedRows(st, cols, readList[T](rows), opts)
+	}, nil)
+
+	wrap := ui.Column().Style(
+		s.Width(s.Fill), s.Height(h), s.BorderWidth(1), s.Overflow(s.Clip),
+		theme.Style(func(tok *theme.Tokens) s.Attr {
+			return s.Of(s.Radius(tok.Radii.LG), s.Background(tok.Raised), s.BorderColor(tok.LineSubtle))
+		}),
+	)
 
 	wrap.Children(func() {
-		if renderTableStates(c, len(rows), opts, true) {
-			return
-		}
-		order := sortedOrder(st, cols, rows)
-		renderHeader(c, st, cols, rows, order, opts)
-
-		rowH := rowHeight(opts.Compact)
-		if opts.Key != nil {
-			st.List.Key = func(i int) any {
-				if i < 0 || i >= len(order) {
-					return i
-				}
-				return opts.Key(rows[order[i]])
-			}
-		}
-
-		ui.List(c, &st.List, len(order), func(visIdx int) {
-			if visIdx < 0 || visIdx >= len(order) {
+		ui.DynamicOn(func() tableViewState {
+			return computeViewState[T](rows, opts)
+		}, func(vs tableViewState) {
+			if vs != viewData {
+				renderTableState(vs, opts, true)
 				return
 			}
-			origIdx := order[visIdx]
-			renderRow(c, st, cols, rows[origIdx], origIdx, visIdx == len(order)-1, rowH, opts)
-		}).Grow(1).FillWidth()
+			renderHeader(st, cols, ordered, opts)
+			ui.List(ordered, func(r indexedRow[T]) string {
+				return r.key
+			}, func(r indexedRow[T], _ ui.ListRow) {
+				renderRow(st, cols, r, rowH, opts)
+			}).RowHeight(rowH).Style(s.Grow(1), s.Width(s.Fill))
+		})
 	})
 
 	return wrap
 }
 
 // SimpleTable 轻量自适应表格（适合 50 行以内的常规后台列表/设置/账单表：自适应内容高度不留空盒、0 竖线、1px 行横线、支持排序勾选与三套状态层）。
-func SimpleTable[T any](c *ui.Context, cols []Column[T], rows []T, opts Options[T], state ...*State) ui.Element {
-	tok := theme.Of(c)
+func SimpleTable[T any, V ui.ListValue[T]](cols []Column[T], rows V, opts Options[T], state ...*State) ui.Element {
 	var st *State
 	if len(state) > 0 && state[0] != nil {
-		st = state[0]
-		if st.Selected == nil {
-			st.Selected = map[string]bool{}
-		}
+		st = ensureState(state[0])
 	}
+	rowH := rowHeight(opts.Compact)
 
-	return ui.Column(c).
-		FillWidth().
-		Radius(tok.Radii.LG).
-		Background(tok.Raised).
-		Border(1, tok.LineSubtle).
-		Clip().
-		Children(func() {
-			if renderTableStates(c, len(rows), opts, false) {
+	ordered := ui.NewMemoFunc(func() []indexedRow[T] {
+		return buildOrderedRows(st, cols, readList[T](rows), opts)
+	}, nil)
+
+	return ui.Column().Style(
+		s.Width(s.Fill), s.BorderWidth(1), s.Overflow(s.Clip),
+		theme.Style(func(tok *theme.Tokens) s.Attr {
+			return s.Of(s.Radius(tok.Radii.LG), s.Background(tok.Raised), s.BorderColor(tok.LineSubtle))
+		}),
+	).Children(func() {
+		ui.DynamicOn(func() tableViewState {
+			return computeViewState[T](rows, opts)
+		}, func(vs tableViewState) {
+			if vs != viewData {
+				renderTableState(vs, opts, false)
 				return
 			}
-			order := sortedOrder(st, cols, rows)
-			renderHeader(c, st, cols, rows, order, opts)
-
-			rowH := rowHeight(opts.Compact)
-			for visIdx, origIdx := range order {
-				renderRow(c, st, cols, rows[origIdx], origIdx, visIdx == len(order)-1, rowH, opts)
-			}
+			renderHeader(st, cols, ordered, opts)
+			ui.For(ordered, func(r indexedRow[T]) string {
+				return r.key
+			}, func(r indexedRow[T]) {
+				renderRow(st, cols, r, rowH, opts)
+			})
 		})
+	})
 }
 
 func rowHeight(compact bool) float32 {
@@ -143,43 +233,39 @@ func rowHeight(compact bool) float32 {
 	return 48
 }
 
-func renderTableStates[T any](c *ui.Context, count int, opts Options[T], fill bool) bool {
-	tok := theme.Of(c)
+func renderTableState[T any](vs tableViewState, opts Options[T], fill bool) {
 	wrapBox := func(fn func()) {
-		b := ui.Box(c).FillWidth().Center()
+		attrs := []s.Attr{s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center)}
 		if fill {
-			b = b.Fill()
+			attrs = append(attrs, s.Height(s.Fill), s.Grow(1))
 		} else {
-			b = b.Padding(24, 16)
+			attrs = append(attrs, s.Padding(24, 16))
 		}
-		b.Children(fn)
+		ui.Box().Style(attrs...).Children(fn)
 	}
-	if opts.Loading {
-		col := ui.Column(c).FillWidth().Padding(16).Gap(12)
+	switch vs {
+	case viewLoading:
+		attrs := []s.Attr{s.Width(s.Fill), s.Padding(16), s.Gap(12)}
 		if fill {
-			col = col.Fill()
+			attrs = append(attrs, s.Height(s.Fill), s.Grow(1))
 		}
-		col.Children(func() {
-			satin.Skeleton(c, 0, 20, tok.Radii.SM)
+		ui.Column().Style(attrs...).Children(func() {
+			satin.Skeleton(0, 20, theme.RadiusSM)
 			for i := 0; i < 5; i++ {
-				satin.Skeleton(c, 0, 28, tok.Radii.SM)
+				satin.Skeleton(0, 28, theme.RadiusSM)
 			}
 		})
-		return true
-	}
-	if opts.Error != "" {
+	case viewError:
 		wrapBox(func() {
-			satin.Empty(c, satin.EmptyOptions{
+			satin.Empty(satin.EmptyOptions{
 				Icon:        icons.CircleAlert,
 				Title:       "加载失败",
-				Description: opts.Error,
+				Description: currentError(opts),
 				ActionLabel: "重试",
 				OnAction:    opts.OnRetry,
 			})
 		})
-		return true
-	}
-	if count == 0 {
+	case viewEmpty:
 		title := opts.EmptyTitle
 		if title == "" {
 			title = "没有符合条件的数据"
@@ -189,7 +275,7 @@ func renderTableStates[T any](c *ui.Context, count int, opts Options[T], fill bo
 			act = "清除筛选"
 		}
 		wrapBox(func() {
-			satin.Empty(c, satin.EmptyOptions{
+			satin.Empty(satin.EmptyOptions{
 				Icon:        icons.Inbox,
 				Title:       title,
 				Description: opts.EmptyDesc,
@@ -197,34 +283,45 @@ func renderTableStates[T any](c *ui.Context, count int, opts Options[T], fill bo
 				OnAction:    opts.OnClear,
 			})
 		})
-		return true
 	}
-	return false
 }
 
-func sortedOrder[T any](st *State, cols []Column[T], rows []T) []int {
-	order := make([]int, len(rows))
+func buildOrderedRows[T any](st *State, cols []Column[T], rows []T, opts Options[T]) []indexedRow[T] {
+	n := len(rows)
+	order := make([]int, n)
 	for i := range order {
 		order[i] = i
 	}
-	if st == nil || st.Sort.Column == "" {
-		return order
-	}
-	for _, col := range cols {
-		cid := colID(col)
-		if cid == st.Sort.Column && col.Less != nil {
-			desc := st.Sort.Descending
-			sort.SliceStable(order, func(i, j int) bool {
-				a, b := rows[order[i]], rows[order[j]]
-				if desc {
-					return col.Less(b, a)
+	if st != nil && st.Sort != nil {
+		curSort := st.Sort.Get()
+		if curSort.Column != "" {
+			for _, col := range cols {
+				if colID(col) == curSort.Column && col.Less != nil {
+					desc := curSort.Descending
+					sort.SliceStable(order, func(i, j int) bool {
+						a, b := rows[order[i]], rows[order[j]]
+						if desc {
+							return col.Less(b, a)
+						}
+						return col.Less(a, b)
+					})
+					break
 				}
-				return col.Less(a, b)
-			})
-			break
+			}
 		}
 	}
-	return order
+	out := make([]indexedRow[T], n)
+	for visIdx, origIdx := range order {
+		item := rows[origIdx]
+		out[visIdx] = indexedRow[T]{
+			item:    item,
+			origIdx: origIdx,
+			visIdx:  visIdx,
+			isLast:  visIdx == n-1,
+			key:     rowKey(item, origIdx, opts),
+		}
+	}
+	return out
 }
 
 func colID[T any](col Column[T]) string {
@@ -241,177 +338,191 @@ func rowKey[T any](item T, idx int, opts Options[T]) string {
 	return fmt.Sprint(idx)
 }
 
-func renderHeader[T any](c *ui.Context, st *State, cols []Column[T], rows []T, order []int, opts Options[T]) {
-	tok := theme.Of(c)
-	ui.Row(c).
-		FillWidth().
-		Height(40).
-		AlignItems(ui.Center).
-		Padding(0, 12).
-		Gap(12).
-		Background(tok.Raised).
-		BorderWidth(0, 0, 1, 0).
-		BorderColor(tok.LineSubtle).
-		Children(func() {
-			if opts.Selectable && st != nil {
+func renderHeader[T any](st *State, cols []Column[T], ordered *ui.Memo[[]indexedRow[T]], opts Options[T]) {
+	ui.Row().Style(
+		s.Width(s.Fill), s.Height(40), s.Align(s.Center),
+		s.Padding(0, 12), s.Gap(12), s.BorderWidth(0, 0, 1, 0),
+		theme.Style(func(tok *theme.Tokens) s.Attr {
+			return s.Of(s.Background(tok.Raised), s.BorderColor(tok.LineSubtle))
+		}),
+	).Children(func() {
+		if opts.Selectable && st != nil {
+			tri := ui.NewSignal(ui.CheckOff)
+			ui.Watch(func() ui.CheckState {
+				list := ordered.Get()
+				if len(list) == 0 {
+					return ui.CheckOff
+				}
 				selCount := 0
-				for _, idx := range order {
-					if st.Selected[rowKey(rows[idx], idx, opts)] {
+				for _, r := range list {
+					if st.Selected.Has(r.key) {
 						selCount++
 					}
 				}
-				tri := ui.CheckOff
-				if selCount > 0 && selCount == len(order) {
-					tri = ui.CheckOn
-				} else if selCount > 0 {
-					tri = ui.CheckMixed
+				if selCount == 0 {
+					return ui.CheckOff
 				}
-				ui.Box(c).Width(28).Center().Shrink(0).Children(func() {
-					cb := satin.CheckboxTri(c, &tri, "")
-					if cb.Changed() {
-						if tri == ui.CheckOn {
-							for _, idx := range order {
-								st.Selected[rowKey(rows[idx], idx, opts)] = true
-							}
-						} else {
-							for _, idx := range order {
-								delete(st.Selected, rowKey(rows[idx], idx, opts))
-							}
+				if selCount == len(list) {
+					return ui.CheckOn
+				}
+				return ui.CheckMixed
+			}, func(next, _ ui.CheckState) {
+				tri.Set(next)
+			})
+
+			ui.Box().Style(s.Width(28), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
+				satin.CheckboxTri(tri, "").OnChange(func() {
+					list := ordered.Peek()
+					if tri.Peek() == ui.CheckOn {
+						for _, r := range list {
+							st.Selected.Add(r.key)
 						}
-					}
-				})
-			}
-
-			for _, col := range cols {
-				cDef := col
-				cid := colID(cDef)
-				cell := colBox(c, cDef)
-				cell.Children(func() {
-					if cDef.Sortable && st != nil {
-						active := st.Sort.Column == cid
-						btn := ui.ButtonBase(c).
-							Height(24).
-							Padding(0, 6).
-							AlignItems(ui.Center).
-							Gap(4).
-							Radius(tok.Radii.SM).
-							Cursor(ui.CursorPointer).
-							Transition(motion.HoverColors())
-						fg := tok.TextTertiary
-						if active {
-							fg = tok.TextPrimary
-						} else if btn.Hovered() {
-							fg = tok.TextSecondary
-							btn = btn.Background(tok.BtnGhostHover)
-						}
-						btn.Children(func() {
-							if cDef.Numeric || cDef.Align == ui.End {
-								if active {
-									ic := icons.ArrowUp
-									if st.Sort.Descending {
-										ic = icons.ArrowDown
-									}
-									icons.View(c, ic, 12, fg)
-								}
-								ui.Text(c, cDef.Title).FontSize(tok.Type.Caption).FontWeight(500).TextColor(fg).SingleLine()
-							} else {
-								ui.Text(c, cDef.Title).FontSize(tok.Type.Caption).FontWeight(500).TextColor(fg).SingleLine()
-								if active {
-									ic := icons.ArrowUp
-									if st.Sort.Descending {
-										ic = icons.ArrowDown
-									}
-									icons.View(c, ic, 12, fg)
-								}
-							}
-						})
-						if btn.Clicked() {
-							if st.Sort.Column != cid {
-								st.Sort.Column = cid
-								st.Sort.Descending = false
-							} else if !st.Sort.Descending {
-								st.Sort.Descending = true
-							} else {
-								st.Sort.Column = ""
-								st.Sort.Descending = false
-							}
-						}
-					} else if cDef.Title != "" {
-						ui.Text(c, cDef.Title).FontSize(tok.Type.Caption).FontWeight(500).TextColor(tok.TextTertiary).SingleLine()
-					}
-				})
-			}
-		})
-}
-
-func renderRow[T any](c *ui.Context, st *State, cols []Column[T], item T, origIdx int, isLast bool, h float32, opts Options[T]) {
-	tok := theme.Of(c)
-	key := rowKey(item, origIdx, opts)
-	selected := st != nil && st.Selected[key]
-
-	rowEl := ui.Row(c).
-		FillWidth().
-		Height(h).
-		AlignItems(ui.Center).
-		Padding(0, 12).
-		Gap(12).
-		Transition(motion.HoverColors())
-	if !isLast {
-		rowEl = rowEl.BorderWidth(0, 0, 1, 0).BorderColor(tok.LineSubtle)
-	}
-	bg := tok.Raised
-	if selected {
-		bg = tok.FillActiveSolid
-	} else if rowEl.Hovered() {
-		bg = tok.FillHoverSolid
-	}
-	rowEl = rowEl.Background(bg)
-	if opts.OnRowClick != nil {
-		rowEl = rowEl.Cursor(ui.CursorPointer)
-	}
-
-	rowEl.Children(func() {
-		if opts.Selectable && st != nil {
-			checked := selected
-			ui.Box(c).Width(28).Center().Shrink(0).Children(func() {
-				cb := satin.Checkbox(c, &checked, "")
-				if cb.Changed() {
-					if checked {
-						st.Selected[key] = true
 					} else {
-						delete(st.Selected, key)
+						for _, r := range list {
+							st.Selected.Delete(r.key)
+						}
 					}
-				}
+				})
 			})
 		}
+
 		for _, col := range cols {
-			cell := colBox(c, col)
+			cDef := col
+			cid := colID(cDef)
+			cell := colBox(cDef)
 			cell.Children(func() {
-				if col.Render != nil {
-					col.Render(c, item, origIdx)
+				if cDef.Sortable && st != nil {
+					isActive := func() bool { return st.Sort.Get().Column == cid }
+					btn := ui.ButtonBase().Style(
+						s.Height(24), s.Padding(0, 6), s.Align(s.Center), s.Gap(4), s.Cursor(s.CursorPointer),
+						motion.HoverColors(),
+						theme.Style(func(tok *theme.Tokens) s.Attr {
+							if isActive() {
+								return s.Of(s.Radius(tok.Radii.SM), s.TextColor(tok.TextPrimary))
+							}
+							return s.Of(
+								s.Radius(tok.Radii.SM),
+								s.TextColor(tok.TextTertiary),
+								s.Hover(s.Background(tok.BtnGhostHover), s.TextColor(tok.TextSecondary)),
+							)
+						}),
+					).OnClick(func() {
+						cur := st.Sort.Peek()
+						if cur.Column != cid {
+							st.Sort.Set(ui.SortOrder{Column: cid, Descending: false})
+						} else if !cur.Descending {
+							st.Sort.Set(ui.SortOrder{Column: cid, Descending: true})
+						} else {
+							st.Sort.Set(ui.SortOrder{})
+						}
+					})
+					sortIcon := func() {
+						ui.Show(isActive, func() {
+							ui.Icon(func() *ui.SVG {
+								if st.Sort.Get().Descending {
+									return icons.SVG(icons.ArrowDown)
+								}
+								return icons.SVG(icons.ArrowUp)
+							}).Style(s.Width(12), s.Height(12), s.NoShrink(true))
+						})
+					}
+					titleText := func() {
+						ui.Text(cDef.Title).Style(
+							s.FontWeight(500), s.SingleLine(true),
+							theme.Style(func(tok *theme.Tokens) s.Attr { return s.FontSize(tok.Type.Caption) }),
+						)
+					}
+					btn.Children(func() {
+						if cDef.Numeric || cDef.Align == s.End {
+							sortIcon()
+							titleText()
+						} else {
+							titleText()
+							sortIcon()
+						}
+					})
+				} else if cDef.Title != "" {
+					ui.Text(cDef.Title).Style(
+						s.FontWeight(500), s.SingleLine(true),
+						theme.Style(func(tok *theme.Tokens) s.Attr {
+							return s.Of(s.FontSize(tok.Type.Caption), s.TextColor(tok.TextTertiary))
+						}),
+					)
 				}
 			})
 		}
 	})
-	if opts.OnRowClick != nil && rowEl.Clicked() {
-		opts.OnRowClick(item, origIdx)
-	}
 }
 
-func colBox[T any](c *ui.Context, col Column[T]) ui.Element {
-	cell := ui.Row(c).AlignItems(ui.Center)
+func renderRow[T any](st *State, cols []Column[T], r indexedRow[T], h float32, opts Options[T]) {
+	attrs := []s.Attr{
+		s.Width(s.Fill), s.Height(h), s.Align(s.Center), s.Padding(0, 12), s.Gap(12),
+		motion.HoverColors(),
+		theme.Style(func(tok *theme.Tokens) s.Attr {
+			sel := st != nil && st.Selected.Has(r.key)
+			rowAttrs := make([]s.Attr, 0, 5)
+			if !r.isLast {
+				rowAttrs = append(rowAttrs, s.BorderWidth(0, 0, 1, 0), s.BorderColor(tok.LineSubtle))
+			}
+			if sel {
+				rowAttrs = append(rowAttrs, s.Background(tok.FillActiveSolid))
+			} else {
+				rowAttrs = append(rowAttrs, s.Background(tok.Raised), s.Hover(s.Background(tok.FillHoverSolid)))
+			}
+			return s.Of(rowAttrs...)
+		}),
+	}
+	if opts.OnRowClick != nil {
+		attrs = append(attrs, s.Cursor(s.CursorPointer))
+	}
+
+	rowEl := ui.Row().Style(attrs...)
+	if opts.OnRowClick != nil {
+		rowEl.OnClick(func() { opts.OnRowClick(r.item, r.origIdx) })
+	}
+
+	rowEl.Children(func() {
+		if opts.Selectable && st != nil {
+			checked := ui.NewSignal(ui.Untrack(func() bool { return st.Selected.Has(r.key) }))
+			ui.Watch(func() bool { return st.Selected.Has(r.key) }, func(has, _ bool) {
+				checked.Set(has)
+			})
+			ui.Box().Style(s.Width(28), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
+				satin.Checkbox(checked, "").OnChange(func() {
+					if checked.Peek() {
+						st.Selected.Add(r.key)
+					} else {
+						st.Selected.Delete(r.key)
+					}
+				})
+			})
+		}
+		for _, col := range cols {
+			cDef := col
+			cell := colBox(cDef)
+			cell.Children(func() {
+				if cDef.Render != nil {
+					cDef.Render(r.item, r.origIdx)
+				}
+			})
+		}
+	})
+}
+
+func colBox[T any](col Column[T]) ui.Element {
+	attrs := []s.Attr{s.Align(s.Center)}
 	if col.Width > 0 {
-		cell = cell.Width(col.Width).Shrink(0)
+		attrs = append(attrs, s.Width(col.Width), s.NoShrink(true))
 	} else {
-		cell = cell.Grow(1).Shrink(1)
+		attrs = append(attrs, s.Grow(1), s.Shrink(1))
 		if col.MinWidth > 0 {
-			cell = cell.MinWidth(col.MinWidth)
+			attrs = append(attrs, s.MinWidth(col.MinWidth))
 		}
 	}
-	if col.Numeric || col.Align == ui.End {
-		cell = cell.Justify(ui.End)
-	} else if col.Align == ui.Center {
-		cell = cell.Justify(ui.Center)
+	if col.Numeric || col.Align == s.End {
+		attrs = append(attrs, s.Justify(s.End))
+	} else if col.Align == s.Center {
+		attrs = append(attrs, s.Justify(s.Center))
 	}
-	return cell
+	return ui.Row().Style(attrs...)
 }

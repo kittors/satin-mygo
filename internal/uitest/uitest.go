@@ -1,7 +1,7 @@
 // Package uitest 提供 Satin MyGo 离屏渲染验收工具：
 //   - 1×/2× 浅深双色截图（Shot / LightDark / Zoom）
 //   - 17ms 步进逐帧联系表（Film）
-//   - 像素差异比对与 WCAG 对比度断言
+//   - 像素差异比对、WCAG 对比度断言与 1.0 响应式健康断言
 //
 // 仅在设置环境变量 SATIN_SNAPSHOT=<目录> 时写 PNG 到磁盘，平时照常推进帧与断言。
 package uitest
@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/kittors/satin-mygo/theme"
 )
@@ -26,10 +27,24 @@ import (
 const FrameStep = 17 * time.Millisecond
 
 // New 创建离屏测试器并渲染首帧。
-func New(w, h int, view func(c *ui.Context)) *ui.Tester {
+func New(w, h float32, view func()) *ui.Tester {
 	tt := ui.NewTester(view, w, h)
 	tt.Frame()
 	return tt
+}
+
+// AssertClean 断言本次测试中不存在未追踪的信号读取、静态永不重跑 Effect 或构建期非法写信号。
+func AssertClean(t testing.TB, tt *ui.Tester) {
+	t.Helper()
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("存在未追踪信号读取 (Untracked): %v", u)
+	}
+	if se := tt.StaticEffects(); len(se) > 0 {
+		t.Errorf("存在静态无依赖 Effect/Watch (StaticEffects): %v", se)
+	}
+	if ow := tt.OwnedWrites(); len(ow) > 0 {
+		t.Errorf("存在构建期或 Effect 内非法写信号 (OwnedWrites): %v", ow)
+	}
 }
 
 // Find 查找包含指定文字的元素区域，找不到时令测试失败。
@@ -42,9 +57,9 @@ func Find(t testing.TB, tt *ui.Tester, text string) ui.Rect {
 	return r
 }
 
-// Center 返回矩形中心点（DIP）。
-func Center(r ui.Rect) (float32, float32) {
-	return r.X + r.W/2, r.Y + r.H/2
+// Center 返回矩形中心点（ui.Point，DIP 坐标）。
+func Center(r ui.Rect) ui.Point {
+	return ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}
 }
 
 // Around 把矩形四周向外扩 pad DIP。
@@ -175,7 +190,7 @@ func PixelDiffRatio(a, b image.Image) float64 {
 }
 
 // AssertMinContrast 断言 fg 在 bg 上的 WCAG 2.1 对比度不低于 minRatio。
-func AssertMinContrast(t testing.TB, name string, fg, bg ui.Color, minRatio float64) {
+func AssertMinContrast(t testing.TB, name string, fg, bg s.Color, minRatio float64) {
 	t.Helper()
 	r := theme.ContrastRatio(fg, bg)
 	if r < minRatio {

@@ -3,7 +3,6 @@ package recipes_test
 import (
 	"testing"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/kittors/satin-mygo/internal/uitest"
 	"github.com/kittors/satin-mygo/recipes"
 	"github.com/kittors/satin-mygo/theme"
@@ -12,24 +11,24 @@ import (
 func TestAll8RecipesDesktopAndCompact(t *testing.T) {
 	admin := recipes.NewAdminState()
 	settings := recipes.NewSettingsState()
-	auth := &recipes.AuthState{Email: "lin@jingxu.studio"}
-	dash := &recipes.DashboardState{}
+	auth := recipes.NewAuthState("lin@jingxu.studio")
+	dash := recipes.NewDashboardState()
 	chatSt := recipes.NewChatRecipeState()
 	order := recipes.NewOrderState()
 	wiz := recipes.NewWizardState()
 
 	cases := []struct {
 		name string
-		view func(c *ui.Context)
+		view func()
 	}{
-		{"01-admin-table", func(c *ui.Context) { theme.Apply(c); recipes.AdminTableView(c, admin) }},
-		{"02-settings", func(c *ui.Context) { theme.Apply(c); recipes.SettingsView(c, settings) }},
-		{"03-auth", func(c *ui.Context) { theme.Apply(c); recipes.AuthView(c, auth) }},
-		{"04-dashboard", func(c *ui.Context) { theme.Apply(c); recipes.DashboardView(c, dash) }},
-		{"05-chat", func(c *ui.Context) { theme.Apply(c); recipes.ChatRecipeView(c, chatSt) }},
-		{"06-landing", func(c *ui.Context) { theme.Apply(c); recipes.LandingView(c, func() {}) }},
-		{"07-order", func(c *ui.Context) { theme.Apply(c); recipes.OrderView(c, order) }},
-		{"08-wizard", func(c *ui.Context) { theme.Apply(c); recipes.WizardView(c, wiz) }},
+		{"01-admin-table", func() { theme.Apply(); recipes.AdminTableView(admin) }},
+		{"02-settings", func() { theme.Apply(); recipes.SettingsView(settings) }},
+		{"03-auth", func() { theme.Apply(); recipes.AuthView(auth) }},
+		{"04-dashboard", func() { theme.Apply(); recipes.DashboardView(dash) }},
+		{"05-chat", func() { theme.Apply(); recipes.ChatRecipeView(chatSt) }},
+		{"06-landing", func() { theme.Apply(); recipes.LandingView(func() {}) }},
+		{"07-order", func() { theme.Apply(); recipes.OrderView(order) }},
+		{"08-wizard", func() { theme.Apply(); recipes.WizardView(wiz) }},
 	}
 
 	for _, tc := range cases {
@@ -40,7 +39,7 @@ func TestAll8RecipesDesktopAndCompact(t *testing.T) {
 			cam.LightDark("1280x800")
 
 			// 最小桌面窗口 960×600（浅色校验防溢出与截断）
-			tt.SetSize(960, 600)
+			tt.Resize(960, 600)
 			tt.Frame()
 			cam.Shot("960x600-light")
 
@@ -48,6 +47,7 @@ func TestAll8RecipesDesktopAndCompact(t *testing.T) {
 			if tt.HasText("在线") || tt.HasText("服务端算了") {
 				t.Errorf("%s 出现禁止的 AI 味文案", tc.name)
 			}
+			uitest.AssertClean(t, tt)
 		})
 	}
 }

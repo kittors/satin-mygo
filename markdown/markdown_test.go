@@ -3,6 +3,7 @@ package markdown_test
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/kittors/satin-mygo/internal/uitest"
 	"github.com/kittors/satin-mygo/markdown"
@@ -39,14 +40,20 @@ func TestSafeURLBlocksXSS(t *testing.T) {
 
 func TestMarkdownStreamAndRender(t *testing.T) {
 	src := "# 镜序脚本说明\n\n这段分镜包含 **雨夜站台** 与 `35mm` 镜头参数。\n\n```go\nfunc shot() string { return \"EP01-S03\" }\n```\n\n- 远景缓慢推进\n- 人物入画停留两秒\n"
-	emptyTT := uitest.New(560, 320, func(c *ui.Context) {
-		tok := theme.Apply(c)
-		ui.Box(c).Fill().Background(tok.Raised)
+	emptyTT := uitest.New(560, 320, func() {
+		theme.Apply()
+		ui.Box().Style(
+			s.Width(s.Fill), s.Height(s.Fill),
+			theme.Style(func(tok *theme.Tokens) s.Attr { return s.Background(tok.Raised) }),
+		)
 	})
-	tt := uitest.New(560, 320, func(c *ui.Context) {
-		tok := theme.Apply(c)
-		ui.Box(c).Fill().Background(tok.Raised).Padding(20).Children(func() {
-			markdown.Stream(c, src)
+	tt := uitest.New(560, 320, func() {
+		theme.Apply()
+		ui.Box().Style(
+			s.Width(s.Fill), s.Height(s.Fill), s.Padding(20),
+			theme.Style(func(tok *theme.Tokens) s.Attr { return s.Background(tok.Raised) }),
+		).Children(func() {
+			markdown.Stream(src, false)
 		})
 	})
 	// 推进流式 reveal 动画至完全显现
@@ -61,4 +68,5 @@ func TestMarkdownStreamAndRender(t *testing.T) {
 	if diff := uitest.PixelDiffRatio(emptyTT.Image(), tt.Image()); diff < 0.01 {
 		t.Errorf("Markdown 流式渲染后画面与空白画布无明显差异 (diff=%.4f)", diff)
 	}
+	uitest.AssertClean(t, tt)
 }

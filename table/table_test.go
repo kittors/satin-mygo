@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/kittors/satin-mygo/avatars"
 	"github.com/kittors/satin-mygo/internal/uitest"
@@ -46,25 +47,25 @@ func TestDataGridVirtual100kAndStates(t *testing.T) {
 		}
 	}
 
-	var gridState table.State
+	gridState := table.NewState()
 	cols := []table.Column[projectRow]{
 		{
 			ID:       "name",
 			Title:    "项目名称",
 			Sortable: true,
 			Less:     func(a, b projectRow) bool { return a.Name < b.Name },
-			Render: func(c *ui.Context, r projectRow, _ int) {
-				satin.Body(c, r.Name).SingleLine()
+			Render: func(r projectRow, _ int) {
+				satin.Body(r.Name).Style(s.SingleLine(true))
 			},
 		},
 		{
 			ID:    "owner",
 			Title: "负责人",
 			Width: 130,
-			Render: func(c *ui.Context, r projectRow, _ int) {
-				ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-					avatars.View(c, avatars.Options{Seed: r.Owner, Size: 22})
-					satin.Secondary(c, r.Owner).SingleLine()
+			Render: func(r projectRow, _ int) {
+				ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+					avatars.View(avatars.Options{Seed: r.Owner, Size: 22})
+					satin.Secondary(r.Owner).Style(s.SingleLine(true))
 				})
 			},
 		},
@@ -75,45 +76,42 @@ func TestDataGridVirtual100kAndStates(t *testing.T) {
 			Numeric:  true,
 			Sortable: true,
 			Less:     func(a, b projectRow) bool { return a.Shots < b.Shots },
-			Render: func(c *ui.Context, r projectRow, _ int) {
-				satin.Mono(c, fmt.Sprint(r.Shots)).SingleLine()
+			Render: func(r projectRow, _ int) {
+				satin.Mono(fmt.Sprint(r.Shots)).Style(s.SingleLine(true))
 			},
 		},
 		{
 			ID:    "status",
 			Title: "状态",
 			Width: 100,
-			Render: func(c *ui.Context, r projectRow, _ int) {
-				satin.Badge(c, r.Status, satin.BadgeOptions{Tone: r.Tone, Dot: true})
+			Render: func(r projectRow, _ int) {
+				satin.Badge(r.Status, satin.BadgeOptions{Tone: r.Tone, Dot: true})
 			},
 		},
 	}
 
-	mode := "data" // data / empty / loading / error
+	curRows := ui.NewSignalFunc(rows, nil)
+	loading := ui.NewSignal(false)
+	errMsg := ui.NewSignal("")
 	cleared := false
 	retried := false
 
-	tt := uitest.New(820, 460, func(c *ui.Context) {
-		tok := theme.Apply(c)
-		ui.Column(c).Fill().Background(tok.Canvas).Padding(20).Gap(12).Children(func() {
-			satin.H3(c, "虚拟数据表格（100,000 行）")
-			var curRows []projectRow
-			opts := table.Options[projectRow]{
-				Key:        func(r projectRow) string { return r.ID },
-				Selectable: true,
-				Height:     380,
-				OnClear:    func() { cleared = true },
-				OnRetry:    func() { retried = true },
-			}
-			switch mode {
-			case "data":
-				curRows = rows
-			case "loading":
-				opts.Loading = true
-			case "error":
-				opts.Error = "本地索引读取中断"
-			}
-			table.DataGrid(c, &gridState, cols, curRows, opts)
+	tt := uitest.New(820, 460, func() {
+		theme.Apply()
+		ui.Column().Style(
+			s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Gap(12),
+			theme.Style(func(tok *theme.Tokens) s.Attr { return s.Background(tok.Canvas) }),
+		).Children(func() {
+			satin.H3("虚拟数据表格（100,000 行）")
+			table.DataGrid(gridState, cols, curRows, table.Options[projectRow]{
+				Key:           func(r projectRow) string { return r.ID },
+				Selectable:    true,
+				Height:        380,
+				LoadingSignal: loading,
+				ErrorSignal:   errMsg,
+				OnClear:       func() { cleared = true },
+				OnRetry:       func() { retried = true },
+			})
 		})
 	})
 
@@ -121,14 +119,14 @@ func TestDataGridVirtual100kAndStates(t *testing.T) {
 	cam.LightDark("datagrid-100k")
 
 	// 测试 10 万行滚轮滑动顺畅
-	tt.Scroll(400, 240, 0, -600)
+	tt.Scroll(ui.Point{X: 400, Y: 240}, 0, -600)
 	tt.Frame()
 	if !tt.HasText("镜头数") {
 		t.Errorf("滚动后表头「镜头数」应保持可见")
 	}
 
 	// 测试空状态 + 清除筛选回调
-	mode = "empty"
+	curRows.Set(nil)
 	tt.Frame()
 	if !tt.HasText("清除筛选") {
 		t.Fatalf("空状态未显示「清除筛选」")
@@ -140,11 +138,12 @@ func TestDataGridVirtual100kAndStates(t *testing.T) {
 	}
 
 	// 测试出错状态 + 重试回调
-	mode = "error"
+	errMsg.Set("本地索引读取中断")
 	tt.Frame()
 	_ = tt.Click("重试")
 	tt.Frame()
 	if !retried {
 		t.Errorf("点击「重试」未触发 OnRetry")
 	}
+	uitest.AssertClean(t, tt)
 }

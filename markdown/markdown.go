@@ -1,12 +1,13 @@
-// Package markdown 提供 Satin 风格的静态与流式 Markdown 渲染组件（基于 MyGo ui/markdown）。
+// Package markdown 提供 Satin 风格的静态与流式 Markdown 渲染组件（基于 MyGo 1.0 ui/markdown）。
 //
-// 自动应用 Satin 浅深主题令牌、代码块凹槽与细边、以及严格的链接协议白名单过滤（防 javascript:/data: 等注入）。
+// 自动应用 Satin 浅深主题令牌（支持深浅色实时切换）、代码块凹槽与细边、以及严格的链接协议白名单过滤。
 package markdown
 
 import (
 	"net/url"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	mymd "github.com/egoist/mygo/ui/markdown"
 	"github.com/kittors/satin-mygo/theme"
@@ -49,19 +50,33 @@ type Options struct {
 	WrapCode bool
 }
 
-func buildOptions(c *ui.Context, o *Options) *mymd.Options {
-	tok := theme.Of(c)
+var (
+	lightTok = theme.Resolve(theme.Config{Mode: theme.ModeLight}, false)
+	darkTok  = theme.Resolve(theme.Config{Mode: theme.ModeDark}, true)
+
+	mdText        = s.LightDark(lightTok.TextPrimary, darkTok.TextPrimary)
+	mdMuted       = s.LightDark(lightTok.TextTertiary, darkTok.TextTertiary)
+	mdCodeBg      = s.LightDark(lightTok.Sunken, darkTok.Sunken)
+	mdQuoteBar    = s.LightDark(lightTok.LineControlHover, darkTok.LineControlHover)
+	mdQuoteText   = s.LightDark(lightTok.TextSecondary, darkTok.TextSecondary)
+	mdRule        = s.LightDark(lightTok.LineSubtle, darkTok.LineSubtle)
+	mdTableHeader = s.LightDark(lightTok.Sunken.Alpha(0.55), darkTok.Sunken.Alpha(0.55))
+)
+
+func buildOptions(o *Options) *mymd.Options {
+	c := ui.Current()
+	tok := theme.Of()
 	mt := mymd.DefaultTheme(tok.UI)
-	mt.Text = tok.TextPrimary
-	mt.Muted = tok.TextTertiary
-	mt.Link = tok.TextPrimary
-	mt.Code = tok.TextPrimary
-	mt.CodeBackground = tok.Sunken
-	mt.QuoteBar = tok.LineControlHover
-	mt.QuoteText = tok.TextSecondary
-	mt.Rule = tok.LineSubtle
-	mt.TableBorder = tok.LineSubtle
-	mt.TableHeader = tok.Sunken.Alpha(0.55)
+	mt.Text = mdText
+	mt.Muted = mdMuted
+	mt.Link = mdText
+	mt.Code = mdText
+	mt.CodeBackground = mdCodeBg
+	mt.QuoteBar = mdQuoteBar
+	mt.QuoteText = mdQuoteText
+	mt.Rule = mdRule
+	mt.TableBorder = mdRule
+	mt.TableHeader = mdTableHeader
 	mt.FontSize = tok.Type.Body
 	mt.CodeFont = tok.Mono
 
@@ -85,20 +100,20 @@ func buildOptions(c *ui.Context, o *Options) *mymd.Options {
 	return out
 }
 
-// View 渲染静态 Markdown 文档。
-func View(c *ui.Context, src string, opts ...*Options) ui.Element {
+// View 渲染静态或信号驱动的 Markdown 文档。
+func View[V ui.StringValue](src V, opts ...*Options) *mymd.ViewElement {
 	var o *Options
 	if len(opts) > 0 {
 		o = opts[0]
 	}
-	return mymd.View(c, src, buildOptions(c, o))
+	return mymd.View(src, buildOptions(o))
 }
 
-// Stream 渲染流式增量 Markdown（AI 回答逐字吐出不抖动、不回跳）。
-func Stream(c *ui.Context, src string, opts ...*Options) ui.Element {
+// Stream 渲染流式增量 Markdown（done 为 true 后自动转为终态，支持静态值或信号/函数）。
+func Stream[V ui.StringValue, D ui.BoolValue](src V, done D, opts ...*Options) *mymd.ViewElement {
 	var o *Options
 	if len(opts) > 0 {
 		o = opts[0]
 	}
-	return mymd.Stream(c, src, buildOptions(c, o))
+	return mymd.Stream(src, done, buildOptions(o))
 }

@@ -4,14 +4,26 @@ import "testing"
 
 func TestSatinCheckCatchesSevenRoots(t *testing.T) {
 	bad := []byte(`package demo
-import "github.com/egoist/mygo/ui"
-func view(c *ui.Context) {
-	ui.Avatar(c, "林", nil)
-	ui.Box(c).MaxWidth(640).Background(ui.Hex("#7c3aed")).Border(1, ui.RGBA(0, 0, 0, 24)).Padding(13).LinearGradient(ui.LinearGradient{})
-	ui.Text(c, "WORKSPACE / PROJECTS").FontSize(40)
-	ui.Text(c, "这是对话的开始 ✨")
-	ui.Text(c, "在这里实现页面")
-	ui.PrimaryButton(c, "提交")
+import (
+	"time"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+func view() {
+	ui.Avatar("林", nil)
+	ui.Box().Style(
+		s.MaxWidth(640),
+		s.Background(s.Hex("#7c3aed")),
+		s.Border(1, s.RGBA(0, 0, 0, 24)),
+		s.Padding(13),
+		ui.GradientFill(ui.LinearGradient{}),
+		ui.Animate(&ui.Transition{Duration: 180 * time.Millisecond}),
+	)
+	ui.Text("WORKSPACE / PROJECTS").Style(s.FontSize(40))
+	ui.Text("这是对话的开始 ✨")
+	ui.Text("在这里实现页面")
+	ui.PrimaryButton("提交")
 }
 `)
 	findings, err := CheckSource("bad.go", bad)
@@ -19,19 +31,20 @@ func view(c *ui.Context) {
 		t.Fatal(err)
 	}
 	wantRules := map[string]bool{
-		"no-text-avatar":          false,
-		"no-hardcoded-color":      false,
-		"rgba-alpha-range":        false,
-		"narrow-layout-center":    false,
-		"no-gradient":             false,
-		"no-eyebrow-en":           false,
-		"copy-self-talk":          false,
-		"no-decorative-emoji":     false,
-		"use-satin-component":     false,
-		"spacing-grid":            false,
-		"require-theme-apply":     false,
-		"no-placeholder-template": false,
-		"type-scale":              false,
+		"no-text-avatar":             false,
+		"no-hardcoded-color":         false,
+		"rgba-alpha-range":           false,
+		"narrow-layout-center":       false,
+		"no-gradient":                false,
+		"no-eyebrow-en":              false,
+		"copy-self-talk":             false,
+		"no-decorative-emoji":        false,
+		"use-satin-component":        false,
+		"spacing-grid":               false,
+		"require-theme-apply":        false,
+		"no-placeholder-template":    false,
+		"type-scale":                 false,
+		"transition-explicit-colors": false,
 	}
 	for _, f := range findings {
 		if _, ok := wantRules[f.Rule]; ok {
@@ -48,16 +61,22 @@ func view(c *ui.Context) {
 func TestSatinCheckCleanCodePasses(t *testing.T) {
 	clean := []byte(`package demo
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/kittors/satin-mygo/avatars"
 	"github.com/kittors/satin-mygo/satin"
 	"github.com/kittors/satin-mygo/theme"
 )
-func view(c *ui.Context) {
-	tok := theme.Apply(c)
-	ui.Column(c).Background(tok.Canvas).Padding(16).Gap(12).Children(func() {
-		avatars.View(c, avatars.Options{Seed: "林知远", Size: 32})
-		satin.Button(c, "保存更改", satin.ButtonOptions{Variant: satin.ButtonPrimary})
+func view() {
+	theme.Apply()
+	ui.Column().Style(
+		s.Padding(16), s.Gap(12),
+		theme.Style(func(tok *theme.Tokens) s.Attr {
+			return s.Background(tok.Canvas)
+		}),
+	).Children(func() {
+		avatars.View(avatars.Options{Seed: "林知远", Size: 32})
+		satin.Button("保存更改", satin.ButtonOptions{Variant: satin.ButtonPrimary})
 	})
 }
 `)

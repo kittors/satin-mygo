@@ -1,7 +1,7 @@
 // Package theme 提供 Satin 完整设计令牌体系（单源同步自 ../Satin/spec/tokens）。
 //
 // 支持浅色 / 深色 / 跟随系统、三种密度（紧凑 / 默认 / 宽松）、四种圆角档（胶囊默认 / 6 / 8 / 10）
-// 与自定义品牌强调色；支持窗口级 Apply 与局部作用域 With（不污染全局单例）。
+// 与自定义品牌强调色；支持窗口级 Apply / Bind 与局部作用域 With（不污染全局单例）。
 package theme
 
 import (
@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"sync"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -69,12 +70,12 @@ type Config struct {
 	Mode    Mode
 	Density Density
 	Radius  RadiusPreset
-	Accent  ui.Color // 可选自定义品牌强调色；零值使用默认中性墨色
-	Font    string   // 可选界面字体族；空值使用系统默认（macOS SF Pro + 苹方）
-	Mono    string   // 可选等宽字体族
+	Accent  s.Color // 可选自定义品牌强调色；零值使用默认中性墨色
+	Font    string  // 可选界面字体族；空值使用系统默认（macOS SF Pro + 苹方）
+	Mono    string  // 可选等宽字体族
 }
 
-// Tokens 是当前帧生效的完整 Satin 令牌快照。
+// Tokens 是当前生效的完整 Satin 令牌快照。
 type Tokens struct {
 	Palette
 	Space   Spacing
@@ -87,7 +88,7 @@ type Tokens struct {
 	UI      *ui.Theme // 同步映射的 MyGo 原生 ui.Theme
 }
 
-// Resolve 根据配置与系统深浅状态构建完整 Tokens（纯函数，无副作用，支持 30 种组合对账）。
+// Resolve 根据配置与系统深浅状态构建完整 Tokens（纯函数，无副作用，支持全组合对账）。
 func Resolve(cfg Config, systemDark bool) *Tokens {
 	dark := systemDark
 	switch cfg.Mode {
@@ -107,16 +108,16 @@ func Resolve(cfg Config, systemDark bool) *Tokens {
 		p.Accent = cfg.Accent
 		p.BtnPrimary = cfg.Accent
 		if dark {
-			p.BtnPrimaryHover = mixSRGB(cfg.Accent, ui.RGB(255, 255, 255), 0.30)
-			p.BtnPrimaryActive = mixSRGB(cfg.Accent, ui.RGB(0, 0, 0), 0.10)
+			p.BtnPrimaryHover = mixSRGB(cfg.Accent, s.RGB(255, 255, 255), 0.30)
+			p.BtnPrimaryActive = mixSRGB(cfg.Accent, s.RGB(0, 0, 0), 0.10)
 		} else {
-			p.BtnPrimaryHover = mixSRGB(cfg.Accent, ui.RGB(255, 255, 255), 0.14)
-			p.BtnPrimaryActive = mixSRGB(cfg.Accent, ui.RGB(0, 0, 0), 0.14)
+			p.BtnPrimaryHover = mixSRGB(cfg.Accent, s.RGB(255, 255, 255), 0.14)
+			p.BtnPrimaryActive = mixSRGB(cfg.Accent, s.RGB(0, 0, 0), 0.14)
 		}
-		if ContrastRatio(ui.RGB(255, 255, 255), cfg.Accent) >= ContrastRatio(ui.RGB(29, 29, 31), cfg.Accent) {
-			p.TextOnAccent = ui.RGB(255, 255, 255)
+		if ContrastRatio(s.RGB(255, 255, 255), cfg.Accent) >= ContrastRatio(s.RGB(29, 29, 31), cfg.Accent) {
+			p.TextOnAccent = s.RGB(255, 255, 255)
 		} else {
-			p.TextOnAccent = ui.RGB(29, 29, 31)
+			p.TextOnAccent = s.RGB(29, 29, 31)
 		}
 		p.BtnOnPrimary = p.TextOnAccent
 	}
@@ -211,29 +212,27 @@ func Resolve(cfg Config, systemDark bool) *Tokens {
 }
 
 // ============================================================================
-// 上下文绑定：以 *ui.Theme 指针关联 *Tokens，绝不在结构体中保存 *ui.Context，
-// 天然复用 ui.Themed 作用域压栈/出栈，零泄漏并通过 mygo vet 全部生命周期检查。
+// 上下文绑定：以 *ui.Theme 指针关联 *Tokens，绝不在结构体中保存 *ui.Context；
+// 窗口级通过 SetThemes / SetTheme 响应系统与信号变更，局部作用域复用 ui.Themed。
 // ============================================================================
 
 type themeRegistry struct {
-	mu       sync.RWMutex
-	byUI     map[*ui.Theme]*Tokens
-	order    []*ui.Theme
-	winDark  map[ui.Services]bool
-	hasWinDk map[ui.Services]bool
+	mu    sync.RWMutex
+	byUI  map[*ui.Theme]*Tokens
+	order []*ui.Theme
 }
 
 var reg = themeRegistry{
-	byUI:     make(map[*ui.Theme]*Tokens),
-	winDark:  make(map[ui.Services]bool),
-	hasWinDk: make(map[ui.Services]bool),
+	byUI: make(map[*ui.Theme]*Tokens),
 }
+
+// scopedStack 记录主线程构建期 theme.With 嵌套栈，让局部主题子树在窗口切深浅色时保持独立。
+var scopedStack []*Tokens
 
 func registerTokens(tok *Tokens) {
 	reg.mu.Lock()
 	defer reg.mu.Unlock()
 	if _, exists := reg.byUI[tok.UI]; !exists {
-		// 有界缓存（最多保留最近 64 个活跃主题实例，防止动态配色无限增长）
 		if len(reg.order) >= 64 {
 			evict := reg.order[0]
 			reg.order = reg.order[1:]
@@ -244,28 +243,63 @@ func registerTokens(tok *Tokens) {
 	reg.byUI[tok.UI] = tok
 }
 
-// Apply 在每帧视图入口应用 Satin 主题配置，并同步到 MyGo 原生 ui.Theme。
-// 深浅模式发生切换的当帧自动调用 c.DisableAnimations()，防止按钮背景过渡滞留造成瞬间同色闪烁。
-func Apply(c *ui.Context, cfg ...Config) *Tokens {
+func lookupTokens(ct *ui.Theme) *Tokens {
+	if ct == nil {
+		return Resolve(Config{}, false)
+	}
+	reg.mu.RLock()
+	tok, ok := reg.byUI[ct]
+	reg.mu.RUnlock()
+	if ok && tok != nil {
+		return tok
+	}
+	return Resolve(Config{}, ct.Dark)
+}
+
+func currentContext() (c *ui.Context) {
+	defer func() {
+		if recover() != nil {
+			c = nil
+		}
+	}()
+	return ui.Current()
+}
+
+// Apply 在视图入口或事件处理函数中应用 Satin 主题配置，并同步到 MyGo 原生 ui.Theme。
+// 当 Mode == ModeSystem 时，同时向窗口注册浅/深两套主题（c.SetThemes），系统外观切换自动生效。
+func Apply(cfg ...Config) *Tokens {
 	var conf Config
 	if len(cfg) > 0 {
 		conf = cfg[0]
 	}
+	c := currentContext()
 	sysDark := false
-	if c != nil && c.Theme() != nil {
-		sysDark = c.Theme().Dark
+	var prev *ui.Theme
+	if c != nil {
+		prev = c.Theme()
+		if prev != nil {
+			sysDark = prev.Dark
+		}
 	}
-	tok := Resolve(conf, sysDark)
+
+	if conf.Mode == ModeSystem {
+		lightTok := Resolve(conf, false)
+		darkTok := Resolve(conf, true)
+		registerTokens(lightTok)
+		registerTokens(darkTok)
+		if c != nil {
+			c.SetThemes(lightTok.UI, darkTok.UI)
+		}
+		if sysDark {
+			return darkTok
+		}
+		return lightTok
+	}
+
+	tok := Resolve(conf, false)
 	registerTokens(tok)
 	if c != nil {
-		svc := c.Services()
-		reg.mu.Lock()
-		prev, had := reg.winDark[svc]
-		changed := had && prev != tok.Dark
-		reg.winDark[svc] = tok.Dark
-		reg.hasWinDk[svc] = true
-		reg.mu.Unlock()
-		if changed {
+		if prev != nil && prev.Dark != tok.Dark {
 			c.DisableAnimations()
 		}
 		c.SetTheme(tok.UI)
@@ -273,45 +307,87 @@ func Apply(c *ui.Context, cfg ...Config) *Tokens {
 	return tok
 }
 
-// Of 读取当前构建作用域生效的 Satin Tokens；若未调用 Apply，按当前 MyGo Theme 自动推导默认配置。
-func Of(c *ui.Context) *Tokens {
+// Bind 响应配置函数或信号的变化，实时更新当前窗口的 Satin 主题（适用于主题/密度/圆角实时切换）。
+func Bind(cfg func() Config) {
+	if cfg == nil {
+		return
+	}
+	ui.Effect(func() {
+		Apply(cfg())
+	})
+}
+
+// Of 读取当前作用域生效的 Satin Tokens；在绑定/Effect 中读取会自动订阅窗口主题变化。
+func Of() *Tokens {
+	if n := len(scopedStack); n > 0 {
+		return scopedStack[n-1]
+	}
+	c := currentContext()
 	if c == nil {
 		return Resolve(Config{}, false)
 	}
-	if ct := c.Theme(); ct != nil {
-		reg.mu.RLock()
-		tok, ok := reg.byUI[ct]
-		reg.mu.RUnlock()
-		if ok && tok != nil {
-			return tok
-		}
-		return Resolve(Config{}, ct.Dark)
+	return lookupTokens(c.Theme())
+}
+
+// OfPainter 在 Draw 回调内零追踪读取当前绘制上下文生效的 Satin Tokens（自动识别局部 theme.With）。
+func OfPainter(p *ui.Painter) *Tokens {
+	if p == nil {
+		return Resolve(Config{}, false)
 	}
-	return Resolve(Config{}, false)
+	return lookupTokens(p.Theme())
+}
+
+// Style 返回跟随当前主题自动更新的 style.Attr；位于 theme.With 局部子树内时固定绑定该子树令牌。
+func Style(fn func(tok *Tokens) s.Attr) s.Attr {
+	if fn == nil {
+		return s.Attr{}
+	}
+	if n := len(scopedStack); n > 0 {
+		return fn(scopedStack[n-1])
+	}
+	return s.Dynamic(func() s.Attr {
+		return fn(Of())
+	})
+}
+
+// Color 返回跟随当前主题自动更新的颜色读取函数，可直接传入 s.Background / s.TextColor / s.BorderColor。
+func Color(fn func(tok *Tokens) s.Color) func() s.Color {
+	if n := len(scopedStack); n > 0 {
+		fixed := scopedStack[n-1]
+		return func() s.Color { return fn(fixed) }
+	}
+	return func() s.Color { return fn(Of()) }
 }
 
 // With 在局部子树内临时覆盖 Satin 主题（如浅色页中嵌入深色预览卡），退出即随 ui.Themed 自动恢复。
-func With(c *ui.Context, cfg Config, fn func()) ui.Element {
+func With(cfg Config, fn func()) ui.Element {
+	c := currentContext()
 	sysDark := c != nil && c.Theme() != nil && c.Theme().Dark
 	tok := Resolve(cfg, sysDark)
 	registerTokens(tok)
-	return ui.Themed(c, tok.UI).Children(fn)
+	return ui.Themed(tok.UI).Children(func() {
+		scopedStack = append(scopedStack, tok)
+		defer func() {
+			scopedStack = scopedStack[:len(scopedStack)-1]
+		}()
+		fn()
+	})
 }
 
 // SuccessText 返回用于文字/小字标签的成功色（与 Web #39 一致：浅色下深一档 #1b7a34 满足 WCAG ≥ 4.5:1，深色用原 tok.Success）。
-func (t *Tokens) SuccessText() ui.Color {
+func (t *Tokens) SuccessText() s.Color {
 	if t.Dark {
 		return t.Success
 	}
-	return ui.Hex("#1b7a34")
+	return s.Hex("#1b7a34")
 }
 
 // DangerText 返回用于浅红底/白底小字的危险文字色（与 Web #38 一致，满足 WCAG ≥ 4.5:1）。
-func (t *Tokens) DangerText() ui.Color {
+func (t *Tokens) DangerText() s.Color {
 	if t.Dark {
 		return t.Danger
 	}
-	return ui.Hex("#b42318")
+	return s.Hex("#b42318")
 }
 
 // InnerRadius 按同心圆角原则计算内嵌元素圆角（内圆角 = 外圆角 - 间距，最小 4）。
@@ -326,29 +402,52 @@ func InnerRadius(outer, pad float32) float32 {
 	return r
 }
 
-// ApplyShadows 将多层 ShadowLayer 同步应用到 MyGo Element。
-func ApplyShadows(el ui.Element, layers []ShadowLayer) ui.Element {
-	for _, l := range layers {
-		if l.Inset {
-			el = el.InsetShadow(l.X, l.Y, l.Blur, l.Spread, l.Color)
-		} else {
-			el = el.Shadow(l.X, l.Y, l.Blur, l.Spread, l.Color)
+// BoxShadows 将多层 ShadowLayer 转换为 MyGo 1.0 的 []s.BoxShadow。
+func BoxShadows(layers []ShadowLayer) []s.BoxShadow {
+	if len(layers) == 0 {
+		return nil
+	}
+	out := make([]s.BoxShadow, len(layers))
+	for i, l := range layers {
+		out[i] = s.BoxShadow{
+			X:      l.X,
+			Y:      l.Y,
+			Blur:   l.Blur,
+			Spread: l.Spread,
+			Color:  l.Color,
+			Inset:  l.Inset,
 		}
 	}
-	return el
+	return out
+}
+
+// ShadowAttr 将多层 ShadowLayer 转换为可直接组合进 .Style(...) 的 s.Attr。
+func ShadowAttr(layers []ShadowLayer) s.Attr {
+	if len(layers) == 0 {
+		return s.Attr{}
+	}
+	return s.Shadow(BoxShadows(layers))
+}
+
+// ApplyShadows 将多层 ShadowLayer 同步应用到 MyGo Element。
+func ApplyShadows(el ui.Element, layers []ShadowLayer) ui.Element {
+	if len(layers) == 0 {
+		return el
+	}
+	return el.Style(ShadowAttr(layers))
 }
 
 // ============================================================================
 // 色彩与 WCAG 2.1 对比度工具（供主题自适应与 AI 味检查器共用）
 // ============================================================================
 
-func mixSRGB(a, b ui.Color, t float64) ui.Color {
+func mixSRGB(a, b s.Color, t float64) s.Color {
 	u := 1 - t
 	r := uint8(math.Round(float64(a.R)*u + float64(b.R)*t))
 	g := uint8(math.Round(float64(a.G)*u + float64(b.G)*t))
 	bl := uint8(math.Round(float64(a.B)*u + float64(b.B)*t))
-	al := uint8(math.Round(float64(a.A)*u + float64(b.A)*t))
-	return ui.Color{R: r, G: g, B: bl, A: al}
+	al := float32((float64(a.A)*u + float64(b.A)*t) / 255.0)
+	return s.RGBA(r, g, bl, al)
 }
 
 func linearizeChannel(v uint8) float64 {
@@ -360,12 +459,12 @@ func linearizeChannel(v uint8) float64 {
 }
 
 // RelativeLuminance 返回 WCAG 2.1 相对亮度（0..1）。
-func RelativeLuminance(c ui.Color) float64 {
+func RelativeLuminance(c s.Color) float64 {
 	return 0.2126*linearizeChannel(c.R) + 0.7152*linearizeChannel(c.G) + 0.0722*linearizeChannel(c.B)
 }
 
 // ContrastRatio 计算前景 fg 叠加在背景 bg 上的 WCAG 2.1 对比度（1..21）。
-func ContrastRatio(fg, bg ui.Color) float64 {
+func ContrastRatio(fg, bg s.Color) float64 {
 	if fg.A < 255 {
 		fg = fg.Over(bg)
 	}

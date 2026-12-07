@@ -5,6 +5,7 @@ import (
 	"math"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/kittors/satin-mygo/icons"
 	"github.com/kittors/satin-mygo/motion"
@@ -18,56 +19,71 @@ type BannerOptions struct {
 	Message   string
 	Action    string
 	OnAction  func()
-	Dismissed *bool
+	Dismissed *ui.Signal[bool]
 }
 
 // Banner 持续状态横幅（语义色只用于左侧图标与微弱底色，不堆重边框与渐变）。
-func Banner(c *ui.Context, opts BannerOptions) ui.Element {
-	if opts.Dismissed != nil && *opts.Dismissed {
-		return ui.Element{}
-	}
-	tok := theme.Of(c)
-	bg, fg, _ := toneColors(tok, opts.Tone)
-	ic := icons.Info
-	switch opts.Tone {
-	case ToneSuccess:
-		ic = icons.CircleCheck
-	case ToneWarning:
-		ic = icons.TriangleAlert
-	case ToneDanger:
-		ic = icons.CircleAlert
-	}
-
-	return ui.Row(c).
-		AlignItems(ui.Center).
-		MinHeight(44).
-		Gap(10).
-		Padding(8, 10, 8, 14).
-		Radius(tok.Radii.LG).
-		Background(bg).
-		Transition(motion.SmallFade()).
-		Children(func() {
-			icons.View(c, ic, 16, fg)
-			ui.Column(c).Gap(2).Grow(1).Shrink(1).Children(func() {
+func Banner(opts BannerOptions) ui.Element {
+	render := func() ui.Element {
+		ic := icons.Info
+		switch opts.Tone {
+		case ToneSuccess:
+			ic = icons.CircleCheck
+		case ToneWarning:
+			ic = icons.TriangleAlert
+		case ToneDanger:
+			ic = icons.CircleAlert
+		}
+		return ui.Row().Style(
+			s.Align(s.Center), s.MinHeight(44), s.Gap(10), s.Padding(8, 10, 8, 14),
+			motion.SmallFade(),
+			theme.Style(func(tok *theme.Tokens) s.Attr {
+				bg, _, _ := toneColors(tok, opts.Tone)
+				return s.Of(s.Radius(tok.Radii.LG), s.Background(bg))
+			}),
+		).Children(func() {
+			icons.View(ic, 16).Style(theme.Style(func(tok *theme.Tokens) s.Attr {
+				_, fg, _ := toneColors(tok, opts.Tone)
+				return s.TextColor(fg)
+			}))
+			ui.Column().Style(s.Gap(2), s.Grow(1), s.Shrink(1)).Children(func() {
 				if opts.Title != "" {
-					ui.Text(c, opts.Title).FontSize(tok.Type.Small).FontWeight(600).TextColor(tok.TextPrimary)
+					ui.Text(opts.Title).Style(
+						s.FontWeight(600),
+						theme.Style(func(tok *theme.Tokens) s.Attr {
+							return s.Of(s.FontSize(tok.Type.Small), s.TextColor(tok.TextPrimary))
+						}),
+					)
 				}
 				if opts.Message != "" {
-					ui.Text(c, opts.Message).FontSize(tok.Type.Caption).TextColor(tok.TextSecondary)
+					ui.Text(opts.Message).Style(
+						theme.Style(func(tok *theme.Tokens) s.Attr {
+							return s.Of(s.FontSize(tok.Type.Caption), s.TextColor(tok.TextSecondary))
+						}),
+					)
 				}
 			})
 			if opts.Action != "" {
-				Button(c, opts.Action, ButtonOptions{Variant: ButtonGhost, Size: SizeSM, OnClick: opts.OnAction})
+				Button(opts.Action, ButtonOptions{Variant: ButtonGhost, Size: SizeSM, OnClick: opts.OnAction})
 			}
 			if opts.Dismissed != nil {
-				IconButton(c, icons.X, "关闭提示", IconButtonOptions{
+				IconButton(icons.X, "关闭提示", IconButtonOptions{
 					Size: SizeSM,
 					OnClick: func() {
-						*opts.Dismissed = true
+						opts.Dismissed.Set(true)
 					},
 				})
 			}
 		})
+	}
+	if opts.Dismissed == nil {
+		return render()
+	}
+	return ui.Box().Style(s.Width(s.Fill)).Children(func() {
+		ui.Show(func() bool { return !opts.Dismissed.Get() }, func() {
+			render()
+		})
+	})
 }
 
 // EmptyOptions 空状态配置（简洁克制，绝不写自说自话的操作废话）。
@@ -80,37 +96,44 @@ type EmptyOptions struct {
 }
 
 // Empty 空状态占位（表格无结果、空列表、新对话引导统一使用）。
-func Empty(c *ui.Context, opts EmptyOptions) ui.Element {
-	tok := theme.Of(c)
+func Empty(opts EmptyOptions) ui.Element {
 	ic := opts.Icon
 	if ic == "" {
 		ic = icons.Inbox
 	}
-	return ui.Column(c).
-		Center().
-		Padding(theme.Sp32, theme.Sp24).
-		Gap(tok.Space.GapInline).
-		Children(func() {
-			ui.Box(c).
-				Size(44, 44).
-				Radius(tok.Radii.LG).
-				Background(tok.FillSubtle).
-				Center().
-				Children(func() {
-					icons.View(c, ic, 20, tok.TextSecondary)
-				})
-			if opts.Title != "" {
-				ui.Text(c, opts.Title).FontSize(tok.Type.Body).FontWeight(500).TextColor(tok.TextPrimary)
-			}
-			if opts.Description != "" {
-				ui.Text(c, opts.Description).FontSize(tok.Type.Small).TextColor(tok.TextTertiary)
-			}
-			if opts.ActionLabel != "" {
-				ui.Box(c).Margin(theme.Sp6, 0, 0, 0).Children(func() {
-					Button(c, opts.ActionLabel, ButtonOptions{Variant: ButtonOutline, Size: SizeSM, OnClick: opts.OnAction})
-				})
-			}
+	return ui.Column().Style(
+		s.Align(s.Center), s.Justify(s.Center), s.Padding(theme.Sp32, theme.Sp24),
+		theme.Style(func(tok *theme.Tokens) s.Attr { return s.Gap(tok.Space.GapInline) }),
+	).Children(func() {
+		ui.Box().Style(
+			s.Width(44), s.Height(44), s.Align(s.Center), s.Justify(s.Center),
+			theme.Style(func(tok *theme.Tokens) s.Attr {
+				return s.Of(s.Radius(tok.Radii.LG), s.Background(tok.FillSubtle), s.TextColor(tok.TextSecondary))
+			}),
+		).Children(func() {
+			icons.View(ic, 20)
 		})
+		if opts.Title != "" {
+			ui.Text(opts.Title).Style(
+				s.FontWeight(500),
+				theme.Style(func(tok *theme.Tokens) s.Attr {
+					return s.Of(s.FontSize(tok.Type.Body), s.TextColor(tok.TextPrimary))
+				}),
+			)
+		}
+		if opts.Description != "" {
+			ui.Text(opts.Description).Style(
+				theme.Style(func(tok *theme.Tokens) s.Attr {
+					return s.Of(s.FontSize(tok.Type.Small), s.TextColor(tok.TextTertiary))
+				}),
+			)
+		}
+		if opts.ActionLabel != "" {
+			ui.Box().Style(s.Margin(theme.Sp6, 0, 0, 0)).Children(func() {
+				Button(opts.ActionLabel, ButtonOptions{Variant: ButtonOutline, Size: SizeSM, OnClick: opts.OnAction})
+			})
+		}
+	})
 }
 
 // ProgressOptions 进度条配置。
@@ -121,98 +144,159 @@ type ProgressOptions struct {
 	ShowValue     bool
 }
 
-// Progress 线性进度条（value 范围 0..1，平滑线性插值）。
-func Progress(c *ui.Context, value float32, opts ...ProgressOptions) ui.Element {
-	tok := theme.Of(c)
+func progressFillColor(tok *theme.Tokens, tone Tone) s.Color {
+	switch tone {
+	case ToneSuccess:
+		return tok.Success
+	case ToneWarning:
+		return tok.Warning
+	case ToneDanger:
+		return tok.Danger
+	default:
+		return tok.Accent
+	}
+}
+
+// Progress 线性进度条（value 范围 0..1，支持静态数值或响应式信号/函数，平滑线性插值）。
+func Progress[V ui.FloatValue](value V, opts ...ProgressOptions) ui.Element {
 	var o ProgressOptions
 	if len(opts) > 0 {
 		o = opts[0]
-	}
-	if value < 0 {
-		value = 0
-	}
-	if value > 1 {
-		value = 1
 	}
 	h := o.Height
 	if h <= 0 {
 		h = 4
 	}
-	fillColor := tok.Accent
-	switch o.Tone {
-	case ToneSuccess:
-		fillColor = tok.Success
-	case ToneWarning:
-		fillColor = tok.Warning
-	case ToneDanger:
-		fillColor = tok.Danger
+	clampVal := func() float32 {
+		v := float32(readFloat(value))
+		if v < 0 {
+			return 0
+		}
+		if v > 1 {
+			return 1
+		}
+		return v
 	}
 
-	row := ui.Row(c).AlignItems(ui.Center).Gap(tok.Space.GapInline)
+	row := ui.Row().Style(
+		s.Align(s.Center),
+		theme.Style(func(tok *theme.Tokens) s.Attr { return s.Gap(tok.Space.GapInline) }),
+	)
 	row.Children(func() {
-		track := ui.Box(c).Height(h).Grow(1).Radius(h / 2).Background(tok.FillSubtle).Clip()
+		track := ui.Box().Style(
+			s.Height(h), s.Grow(1), s.Radius(h/2), s.Overflow(s.Clip),
+			theme.Style(func(tok *theme.Tokens) s.Attr { return s.Background(tok.FillSubtle) }),
+		)
 		if o.Indeterminate {
-			p := track.Loop("sn-prog-ind", 1400*time.Millisecond, motion.EaseInOut)
-			track.Draw(func(pt *ui.Painter, r ui.Rect) {
-				segW := r.W * 0.34
-				x := r.X - segW + (r.W+segW)*p
-				pt.Fill(ui.Rect{X: x, Y: r.Y, W: segW, H: r.H}, fillColor, r.H/2)
+			p := ui.Loop(1400*time.Millisecond, motion.EaseInOut)
+			ui.Effect(func() {
+				p.Get()
+				track.Repaint()
 			})
-		} else {
-			cur := track.AnimateWith("sn-prog-val", value, motion.DurationSmall, motion.EaseOut)
 			track.Draw(func(pt *ui.Painter, r ui.Rect) {
-				if cur <= 0.001 {
+				tok := theme.OfPainter(pt)
+				segW := r.W * 0.34
+				x := r.X - segW + (r.W+segW)*p.Peek()
+				pt.Fill(ui.Rect{X: x, Y: r.Y, W: segW, H: r.H}, progressFillColor(tok, o.Tone), r.H/2)
+			})
+		} else if isDynamicFloat(value) {
+			cur := ui.AnimateTo(clampVal, ui.Animation{Duration: motion.DurationSmall, Ease: motion.EaseOut})
+			ui.Effect(func() {
+				cur.Get()
+				track.Repaint()
+			})
+			track.Draw(func(pt *ui.Painter, r ui.Rect) {
+				v := cur.Peek()
+				if v <= 0.001 {
 					return
 				}
-				pt.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W * cur, H: r.H}, fillColor, r.H/2)
+				tok := theme.OfPainter(pt)
+				pt.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W * v, H: r.H}, progressFillColor(tok, o.Tone), r.H/2)
+			})
+		} else {
+			staticVal := clampVal()
+			track.Draw(func(pt *ui.Painter, r ui.Rect) {
+				if staticVal <= 0.001 {
+					return
+				}
+				tok := theme.OfPainter(pt)
+				pt.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W * staticVal, H: r.H}, progressFillColor(tok, o.Tone), r.H/2)
 			})
 		}
 		if o.ShowValue && !o.Indeterminate {
-			ui.Textf(c, "%d%%", int(math.Round(float64(value*100)))).
-				FontSize(tok.Type.Caption).
-				FontFeatures("tnum").
-				TextColor(tok.TextSecondary).
-				SingleLine()
+			if isDynamicFloat(value) {
+				ui.Text(func() string {
+					return fmt.Sprintf("%d%%", int(math.Round(float64(clampVal()*100))))
+				}).Style(
+					s.FontFeatures("tnum"), s.SingleLine(true),
+					theme.Style(func(tok *theme.Tokens) s.Attr {
+						return s.Of(s.FontSize(tok.Type.Caption), s.TextColor(tok.TextSecondary))
+					}),
+				)
+			} else {
+				ui.Textf("%d%%", int(math.Round(float64(clampVal()*100)))).Style(
+					s.FontFeatures("tnum"), s.SingleLine(true),
+					theme.Style(func(tok *theme.Tokens) s.Attr {
+						return s.Of(s.FontSize(tok.Type.Caption), s.TextColor(tok.TextSecondary))
+					}),
+				)
+			}
 		}
 	})
 	return row
 }
 
-// Spinner 单色 1.5px 线性旋转加载指示器（匀速线性旋转）。
-func Spinner(c *ui.Context, size ...float32) ui.Element {
-	tok := theme.Of(c)
+// Spinner 单色 1.5px 线性旋转加载指示器（匀速线性旋转，纯绘制层 LivePose 零重排）。
+func Spinner(size ...float32) ui.Element {
 	sz := float32(16)
 	if len(size) > 0 && size[0] > 0 {
 		sz = size[0]
 	}
-	box := ui.Box(c).Size(sz, sz).Shrink(0)
-	angle := box.Loop("sn-spin", 850*time.Millisecond, motion.EaseLinear) * 360
-	return box.Rotate(angle).TransformOrigin(0.5, 0.5).Children(func() {
-		icons.View(c, icons.LoaderCircle, sz, tok.TextSecondary)
+	spin := ui.Loop(850*time.Millisecond, motion.EaseLinear)
+	return ui.Box().Style(
+		s.Width(sz), s.Height(sz), s.NoShrink(true),
+		ui.LivePose(func() s.Transform {
+			return s.Transform{Rotate: spin.Get() * 360}
+		}),
+		theme.Style(func(tok *theme.Tokens) s.Attr {
+			return s.TextColor(tok.TextSecondary)
+		}),
+	).Children(func() {
+		icons.View(icons.LoaderCircle, sz)
 	})
 }
 
 // Skeleton 柔和扫光骨架占位块（绝不闪烁刺眼）。
-func Skeleton(c *ui.Context, w, h, radius float32) ui.Element {
-	tok := theme.Of(c)
+func Skeleton(w, h, radius float32) ui.Element {
 	if h <= 0 {
 		h = 14
 	}
-	if radius <= 0 {
-		radius = tok.Radii.SM
+	attrs := []s.Attr{
+		s.Height(h), s.Overflow(s.Clip),
+		theme.Style(func(tok *theme.Tokens) s.Attr {
+			r := radius
+			if r <= 0 {
+				r = tok.Radii.SM
+			}
+			return s.Of(s.Radius(r), s.Background(tok.Sunken))
+		}),
 	}
-	el := ui.Box(c).Height(h).Radius(radius).Background(tok.Sunken).Clip()
 	if w > 0 {
-		el = el.Width(w)
+		attrs = append(attrs, s.Width(w))
 	} else {
-		el = el.FillWidth()
+		attrs = append(attrs, s.Width(s.Fill))
 	}
-	p := el.Loop("sn-skel", 1600*time.Millisecond, motion.EaseInOut)
-	shine := tok.SkeletonShine
+	el := ui.Box().Style(attrs...)
+	p := ui.Loop(1600*time.Millisecond, motion.EaseInOut)
+	ui.Effect(func() {
+		p.Get()
+		el.Repaint()
+	})
 	el.Draw(func(pt *ui.Painter, r ui.Rect) {
+		tok := theme.OfPainter(pt)
 		bandW := max(float32(48), r.W*0.35)
-		x := r.X - bandW + (r.W+bandW)*p
-		pt.Fill(ui.Rect{X: x, Y: r.Y, W: bandW, H: r.H}, shine, 0)
+		x := r.X - bandW + (r.W+bandW)*p.Peek()
+		pt.Fill(ui.Rect{X: x, Y: r.Y, W: bandW, H: r.H}, tok.SkeletonShine, 0)
 	})
 	return el
 }
@@ -226,25 +310,40 @@ type StatItem struct {
 }
 
 // StatGroup 指标组面板（对齐 Web .sn-panel > .sn-stats：3~4 项指标合在一张干净白卡内自然分列，绝不碎成多张卡片或套花胶囊）。
-func StatGroup(c *ui.Context, items []StatItem) ui.Element {
-	tok := theme.Of(c)
-	return Card(c, CardOptions{Padding: 20}, func() {
-		ui.Row(c).FillWidth().Gap(24).Children(func() {
-			for _, it := range items {
-				ui.Column(c).Grow(1).Shrink(1).Gap(4).Children(func() {
-					ui.Text(c, it.Label).FontSize(tok.Type.Small).TextColor(tok.TextTertiary).SingleLine()
-					ui.Text(c, it.Value).FontSize(tok.Type.H1).FontWeight(600).FontFeatures("tnum").TextColor(tok.TextPrimary).SingleLine()
+func StatGroup(items []StatItem) ui.Element {
+	return Card(CardOptions{Padding: 20}, func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(24)).Children(func() {
+			for _, item := range items {
+				it := item
+				ui.Column().Style(s.Grow(1), s.Shrink(1), s.Gap(4)).Children(func() {
+					ui.Text(it.Label).Style(
+						s.SingleLine(true),
+						theme.Style(func(tok *theme.Tokens) s.Attr {
+							return s.Of(s.FontSize(tok.Type.Small), s.TextColor(tok.TextTertiary))
+						}),
+					)
+					ui.Text(it.Value).Style(
+						s.FontWeight(600), s.FontFeatures("tnum"), s.SingleLine(true),
+						theme.Style(func(tok *theme.Tokens) s.Attr {
+							return s.Of(s.FontSize(tok.Type.H1), s.TextColor(tok.TextPrimary))
+						}),
+					)
 					if it.Delta != "" {
-						deltaCol := tok.TextTertiary
-						switch it.Tone {
-						case ToneSuccess:
-							deltaCol = tok.SuccessText()
-						case ToneDanger:
-							deltaCol = tok.DangerText()
-						case ToneWarning:
-							deltaCol = tok.Warning
-						}
-						ui.Text(c, it.Delta).FontSize(tok.Type.Caption).FontFeatures("tnum").TextColor(deltaCol).SingleLine()
+						ui.Text(it.Delta).Style(
+							s.FontFeatures("tnum"), s.SingleLine(true),
+							theme.Style(func(tok *theme.Tokens) s.Attr {
+								deltaCol := tok.TextTertiary
+								switch it.Tone {
+								case ToneSuccess:
+									deltaCol = tok.SuccessText()
+								case ToneDanger:
+									deltaCol = tok.DangerText()
+								case ToneWarning:
+									deltaCol = tok.Warning
+								}
+								return s.Of(s.FontSize(tok.Type.Caption), s.TextColor(deltaCol))
+							}),
+						)
 					}
 				})
 			}
@@ -252,25 +351,46 @@ func StatGroup(c *ui.Context, items []StatItem) ui.Element {
 	})
 }
 
-// NumFlow 数字变化平滑过渡组件（等宽数字 tnum，无抖动）。
-func NumFlow(c *ui.Context, key any, value float64, format string, fontSize ...float32) ui.Element {
-	tok := theme.Of(c)
-	sz := tok.Type.H2
-	if len(fontSize) > 0 && fontSize[0] > 0 {
-		sz = fontSize[0]
-	}
+// NumFlow 数字变化平滑过渡组件（等宽数字 tnum，支持静态数值或响应式信号/函数，无抖动）。
+func NumFlow[V ui.FloatValue](key any, value V, format string, fontSize ...float32) ui.Element {
 	if format == "" {
 		format = "%.0f"
 	}
-	box := ui.Box(c).Key(key).Shrink(0)
-	cur := box.AnimateWith("sn-num", float32(value), motion.DurationMedium, motion.EaseOutStrong)
-	box.Children(func() {
-		ui.Text(c, fmt.Sprintf(format, float64(cur))).
-			FontSize(sz).
-			FontWeight(600).
-			FontFeatures("tnum").
-			TextColor(tok.TextPrimary).
-			SingleLine()
+	var customSz float32
+	if len(fontSize) > 0 && fontSize[0] > 0 {
+		customSz = fontSize[0]
+	}
+	if !isDynamicFloat(value) {
+		txt := fmt.Sprintf(format, readFloat(value))
+		return ui.Box().Key(key).Style(s.NoShrink(true)).Children(func() {
+			ui.Text(txt).Style(
+				s.FontWeight(600), s.FontFeatures("tnum"), s.SingleLine(true),
+				theme.Style(func(tok *theme.Tokens) s.Attr {
+					sz := customSz
+					if sz <= 0 {
+						sz = tok.Type.H2
+					}
+					return s.Of(s.FontSize(sz), s.TextColor(tok.TextPrimary))
+				}),
+			)
+		})
+	}
+	cur := ui.AnimateTo(func() float32 {
+		return float32(readFloat(value))
+	}, ui.Animation{Duration: motion.DurationMedium, Ease: motion.EaseOutStrong})
+
+	return ui.Box().Key(key).Style(s.NoShrink(true)).Children(func() {
+		ui.Text(func() string {
+			return fmt.Sprintf(format, float64(cur.Get()))
+		}).Style(
+			s.FontWeight(600), s.FontFeatures("tnum"), s.SingleLine(true),
+			theme.Style(func(tok *theme.Tokens) s.Attr {
+				sz := customSz
+				if sz <= 0 {
+					sz = tok.Type.H2
+				}
+				return s.Of(s.FontSize(sz), s.TextColor(tok.TextPrimary))
+			}),
+		)
 	})
-	return box
 }

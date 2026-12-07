@@ -188,6 +188,50 @@ func CheckSource(filename string, src []byte) ([]Finding, error) {
 		})
 	}
 
+	uiPkgs := map[string]bool{"ui": true}
+	stylePkgs := map[string]bool{"style": true}
+	themePkgs := map[string]bool{"theme": true}
+	satinPkgs := map[string]bool{"satin": true, "chat": true, "table": true, "recipes": true, "avatars": true}
+	for _, imp := range file.Imports {
+		p, err := strconv.Unquote(imp.Path.Value)
+		if err != nil {
+			continue
+		}
+		alias := ""
+		if imp.Name != nil && imp.Name.Name != "_" && imp.Name.Name != "." {
+			alias = imp.Name.Name
+		}
+		switch {
+		case p == "github.com/egoist/mygo/ui":
+			if alias != "" {
+				uiPkgs[alias] = true
+			}
+		case p == "github.com/egoist/mygo/style":
+			if alias != "" {
+				stylePkgs[alias] = true
+			}
+		case strings.HasSuffix(p, "/theme"):
+			if alias != "" {
+				themePkgs[alias] = true
+			}
+		case strings.HasSuffix(p, "/satin"), strings.HasSuffix(p, "/chat"), strings.HasSuffix(p, "/table"),
+			strings.HasSuffix(p, "/recipes"), strings.HasSuffix(p, "/avatars"):
+			if alias != "" {
+				satinPkgs[alias] = true
+			}
+		}
+	}
+
+	uiViewCalls := map[string]bool{
+		"Column": true, "Row": true, "Box": true, "Stack": true, "Scroll": true,
+		"Text": true, "View": true, "Canvas": true, "Avatar": true,
+		"Button": true, "PrimaryButton": true, "TextInput": true, "TextArea": true,
+	}
+	transitionPropFields := map[string]bool{
+		"Colors": true, "Pose": true, "Opacity": true, "Size": true, "Position": true,
+		"Background": true, "TextColor": true, "BorderColor": true, "Shadow": true, "Radius": true,
+	}
+
 	hasViewFn := false
 	hasThemeUse := false
 	hasSatinUse := false
@@ -220,11 +264,21 @@ func CheckSource(filename string, src []byte) ([]Finding, error) {
 					pkg = pkgIdent.Name
 				}
 				name := sel.Sel.Name
+				isUI := uiPkgs[pkg]
+				isStyle := stylePkgs[pkg]
+				isTheme := themePkgs[pkg]
+				isSatin := satinPkgs[pkg]
 
-				if pkg == "theme" && (name == "Apply" || name == "Of" || name == "With") {
+				if isUI && uiViewCalls[name] {
+					hasViewFn = true
+					if firstViewPos == token.NoPos {
+						firstViewPos = x.Pos()
+					}
+				}
+				if isTheme && (name == "Apply" || name == "Bind" || name == "Of" || name == "With" || name == "Style" || name == "Color" || name == "OfPainter") {
 					hasThemeUse = true
 				}
-				if pkg == "satin" || pkg == "chat" || pkg == "table" || pkg == "recipes" || pkg == "avatars" {
+				if isSatin {
 					hasSatinUse = true
 				}
 				if name == "MaxWidth" {
@@ -233,33 +287,34 @@ func CheckSource(filename string, src []byte) ([]Finding, error) {
 						firstMaxWidthPos = x.Pos()
 					}
 				}
-				if name == "Center" || (name == "AlignItems" && len(x.Args) == 1) {
+				if name == "Center" || (name == "AlignItems" && len(x.Args) == 1) || (name == "Align" && len(x.Args) == 1) {
 					hasCenterAlign = true
 				}
-				// 0. 防呆：MyGo ui.RGBA 第 4 参数 alpha 为 0..1 浮点，误传 >1 整数会被截断成 100% 不透明
-				if pkg == "ui" && name == "RGBA" && len(x.Args) == 4 {
+				// 0. 防呆：MyGo RGBA 第 4 参数 alpha 为 0..1 浮点，误传 >1 整数会被截断成 100% 不透明
+				if (isUI || isStyle) && name == "RGBA" && len(x.Args) == 4 {
 					if lit, ok := x.Args[3].(*ast.BasicLit); ok && (lit.Kind == token.INT || lit.Kind == token.FLOAT) {
 						if v, err := strconv.ParseFloat(lit.Value, 64); err == nil && v > 1.0 {
-							add(lit.Pos(), "rgba-alpha-range", "ideal", "error", fmt.Sprintf("ui.RGBA 第 4 参数 alpha=%g 必须在 0..1 范围内（非 0..255）", v))
+							add(lit.Pos(), "rgba-alpha-range", "ideal", "error", fmt.Sprintf("%s.RGBA 第 4 参数 alpha=%g 必须在 0..1 范围内（非 0..255）", pkg, v))
 						}
 					}
 				}
 
 				// 1. 根源「假」：严禁调用 ui.Avatar 生成文字头像
-				if pkg == "ui" && name == "Avatar" {
-					add(x.Pos(), "no-text-avatar", "fake", "error", "严禁使用 ui.Avatar 文字头像，请改用 avatars.View(c, avatars.Options{Seed: ...})")
+				if isUI && name == "Avatar" {
+					add(x.Pos(), "no-text-avatar", "fake", "error", "严禁使用 ui.Avatar 文字头像，请改用 avatars.View(avatars.Options{Seed: ...})")
 				}
-				// 2. 根源「只在理想条件下成立」：业务代码禁止写死颜色（必须走 theme.Of(c) 令牌）
-				if pkg == "ui" && (name == "Hex" || name == "RGB" || name == "RGBA") {
-					add(x.Pos(), "no-hardcoded-color", "ideal", "error", fmt.Sprintf("不要在界面里写死 ui.%s(...)，请改用 theme.Of(c) 令牌以同时兼容浅/深两套主题", name))
+				// 2. 根源「只在理想条件下成立」：业务代码禁止写死颜色（必须走 theme.Of() / theme.Style(...) 令牌）
+				if (isUI || isStyle) && (name == "Hex" || name == "RGB" || name == "RGBA") {
+					add(x.Pos(), "no-hardcoded-color", "ideal", "error", fmt.Sprintf("不要在界面里写死 %s.%s(...)，请改用 theme.Of() / theme.Style(...) 令牌以同时兼容浅/深两套主题", pkg, name))
 				}
 				// 3. 根源「堆信号」：禁止滥用渐变与彩色投影
-				if name == "LinearGradient" || name == "ConicGradient" || name == "RadialGradient" ||
+				if name == "GradientFill" || name == "BorderGradient" ||
+					name == "LinearGradient" || name == "ConicGradient" || name == "RadialGradient" ||
 					name == "FillGradient" || name == "FillConicGradient" || name == "FillRadialGradient" {
 					add(x.Pos(), "no-gradient", "noise", "error", "禁止堆叠渐变背景或描边，保持苹果克制纯色层级")
 				}
 				// 4. 根源「照搬」：拦截裸用 MyGo 默认外观控件绕过 Satin 规范组件
-				if pkg == "ui" {
+				if isUI {
 					if repl, bad := rawUIControls[name]; bad {
 						sev := "warn"
 						if name == "PrimaryButton" || name == "AlertDialog" || name == "Table" || name == "Button" {
@@ -286,19 +341,23 @@ func CheckSource(filename string, src []byte) ([]Finding, error) {
 						}
 					}
 				}
-				// 7. 根源「生硬」：ElementTransition 仅做出入动效时提醒设置 Colors: true（避免误过渡位置）
-				if name == "Transition" && len(x.Args) == 1 {
-					if cl, ok := x.Args[0].(*ast.CompositeLit); ok {
-						hasColors := false
+				// 7. 根源「生硬」：ui.Animate(&ui.Transition{...}) 未显式声明过渡属性开关时默认全开，容易误过渡位置与尺寸
+				if (isUI && name == "Animate" && len(x.Args) == 1) || (name == "Transition" && len(x.Args) == 1) {
+					arg := x.Args[0]
+					if unary, ok := arg.(*ast.UnaryExpr); ok && unary.Op == token.AND {
+						arg = unary.X
+					}
+					if cl, ok := arg.(*ast.CompositeLit); ok {
+						hasExplicitProp := false
 						for _, elt := range cl.Elts {
 							if kv, ok := elt.(*ast.KeyValueExpr); ok {
-								if id, ok := kv.Key.(*ast.Ident); ok && id.Name == "Colors" {
-									hasColors = true
+								if id, ok := kv.Key.(*ast.Ident); ok && transitionPropFields[id.Name] {
+									hasExplicitProp = true
 								}
 							}
 						}
-						if !hasColors {
-							add(x.Pos(), "transition-explicit-colors", "abrupt", "warn", "ui.ElementTransition 建议显式声明 Colors: true 或改用 motion.* 预设，防止误过渡位置与尺寸")
+						if !hasExplicitProp {
+							add(x.Pos(), "transition-explicit-colors", "abrupt", "warn", "ui.Transition 建议显式声明 Colors/Pose/Opacity 等过渡属性开关或改用 motion.* 预设，防止误过渡位置与尺寸")
 						}
 					}
 				}
@@ -338,11 +397,11 @@ func CheckSource(filename string, src []byte) ([]Finding, error) {
 
 	// 12. 根源「只在理想条件下成立」：包含 UI 视图函数的业务文件必须接入 Satin 主题令牌（防止漏接浅/深主题）
 	if hasViewFn && !hasThemeUse && !hasSatinUse {
-		add(firstViewPos, "require-theme-apply", "ideal", "error", "UI 视图未调用 theme.Apply(c) / theme.Of(c) 且未使用 Satin 组件，无法统一字阶、圆角与浅/深主题")
+		add(firstViewPos, "require-theme-apply", "ideal", "error", "UI 视图未调用 theme.Apply() / theme.Bind(...) / theme.Of() / theme.Style(...) 且未使用 Satin 组件，无法统一字阶、圆角与浅/深主题")
 	}
-	// 13. 根源「只在理想条件下成立」：窄栏 MaxWidth 需配合外层 AlignItems(ui.Center) 或 Center() 防止宽屏贴左
+	// 13. 根源「只在理想条件下成立」：窄栏 MaxWidth 需配合外层 s.Align(s.Center) 防止宽屏贴左
 	if hasViewFn && hasMaxWidth && !hasCenterAlign {
-		add(firstMaxWidthPos, "narrow-layout-center", "ideal", "warn", "使用了 MaxWidth(...) 限制内容宽度，请确保外层列调用 AlignItems(ui.Center) 或 Center()，避免宽屏下内容贴死左侧")
+		add(firstMaxWidthPos, "narrow-layout-center", "ideal", "warn", "使用了 MaxWidth(...) 限制内容宽度，请确保外层列设置 s.Align(s.Center)，避免宽屏下内容贴死左侧")
 	}
 
 	return out, nil

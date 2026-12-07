@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/kittors/satin-mygo/avatars"
 	"github.com/kittors/satin-mygo/flow"
@@ -20,29 +21,29 @@ import (
 )
 
 type galleryApp struct {
-	nav      string
-	modeIdx  int // 0=浅色 1=深色
-	densIdx  int // 0=紧凑 1=默认 2=宽松
-	radIdx   int // 0=胶囊 1=6 2=8 3=10
-	cmdOpen  bool
-	cmdQuery string
+	nav      *ui.Signal[string]
+	modeIdx  *ui.Signal[int] // 0=浅色 1=深色
+	densIdx  *ui.Signal[int] // 0=紧凑 1=默认 2=宽松
+	radIdx   *ui.Signal[int] // 0=胶囊 1=6 2=8 3=10
+	cmdOpen  *ui.Signal[bool]
+	cmdQuery *ui.Signal[string]
 
 	// 组件演示态
-	inputVal string
-	passVal  string
-	showPass bool
-	agree    bool
-	swOn     bool
-	seg      int
-	slider   float64
-	selModel string
-	qty      float64
-	dialog   bool
-	drawer   bool
-	dt       time.Time
-	dtOpen   bool
-	player   media.PlayerState
-	flowSt   flow.State
+	inputVal *ui.Signal[string]
+	passVal  *ui.Signal[string]
+	showPass *ui.Signal[bool]
+	agree    *ui.Signal[bool]
+	swOn     *ui.Signal[bool]
+	seg      *ui.Signal[int]
+	slider   *ui.Signal[float64]
+	selModel *ui.Signal[string]
+	qty      *ui.Signal[float64]
+	dialog   *ui.Signal[bool]
+	drawer   *ui.Signal[bool]
+	dt       *ui.Signal[time.Time]
+	dtOpen   *ui.Signal[bool]
+	player   *media.PlayerState
+	flowSt   *flow.State
 	nodes    []flow.Node
 	edges    []flow.Edge
 
@@ -57,18 +58,33 @@ type galleryApp struct {
 }
 
 func newApp() *galleryApp {
+	player := media.NewPlayerState(185)
+	player.Volume.Set(0.8)
+	player.CurrentSec.Set(36)
+	player.ShowVolume.Set(true)
+
 	return &galleryApp{
-		nav:      "components",
-		inputVal: "候车厅 · 第一集",
-		passVal:  "satin2026",
-		agree:    true,
-		swOn:     true,
-		slider:   64,
-		selModel: "fine",
-		qty:      2,
-		dt:       time.Date(2026, 11, 22, 0, 0, 0, 0, time.UTC),
-		player:   media.PlayerState{Volume: 0.8, CurrentSec: 36, TotalSec: 185, ShowVolume: true},
-		flowSt:   flow.State{SelectedID: "shots"},
+		nav:      ui.NewSignal("components"),
+		modeIdx:  ui.NewSignal(0),
+		densIdx:  ui.NewSignal(1),
+		radIdx:   ui.NewSignal(0),
+		cmdOpen:  ui.NewSignal(false),
+		cmdQuery: ui.NewSignal(""),
+		inputVal: ui.NewSignal("候车厅 · 第一集"),
+		passVal:  ui.NewSignal("satin2026"),
+		showPass: ui.NewSignal(false),
+		agree:    ui.NewSignal(true),
+		swOn:     ui.NewSignal(true),
+		seg:      ui.NewSignal(0),
+		slider:   ui.NewSignal(64.0),
+		selModel: ui.NewSignal("fine"),
+		qty:      ui.NewSignal(2.0),
+		dialog:   ui.NewSignal(false),
+		drawer:   ui.NewSignal(false),
+		dt:       ui.NewSignal(time.Date(2026, 11, 22, 0, 0, 0, 0, time.UTC)),
+		dtOpen:   ui.NewSignal(false),
+		player:   player,
+		flowSt:   flow.NewState("shots"),
 		nodes: []flow.Node{
 			{ID: "script", Title: "剧本", Detail: "2,400 字", X: 30, Y: 110, Tone: satin.ToneNeutral},
 			{ID: "shots", Title: "分镜拆解", Detail: "18 镜头", X: 250, Y: 60, Tone: satin.ToneAccent},
@@ -83,8 +99,8 @@ func newApp() *galleryApp {
 		},
 		admin:    recipes.NewAdminState(),
 		settings: recipes.NewSettingsState(),
-		auth:     &recipes.AuthState{Email: "lin@jingxu.studio"},
-		dash:     &recipes.DashboardState{},
+		auth:     recipes.NewAuthState("lin@jingxu.studio"),
+		dash:     recipes.NewDashboardState(),
 		chat:     recipes.NewChatRecipeState(),
 		order:    recipes.NewOrderState(),
 		wizard:   recipes.NewWizardState(),
@@ -93,17 +109,17 @@ func newApp() *galleryApp {
 
 func (a *galleryApp) themeConfig() theme.Config {
 	mode := theme.ModeLight
-	if a.modeIdx == 1 {
+	if a.modeIdx.Get() == 1 {
 		mode = theme.ModeDark
 	}
 	dens := theme.DensityDefault
-	if a.densIdx == 0 {
+	if a.densIdx.Get() == 0 {
 		dens = theme.DensityCompact
-	} else if a.densIdx == 2 {
+	} else if a.densIdx.Get() == 2 {
 		dens = theme.DensityComfortable
 	}
 	rad := theme.RadiusPill
-	switch a.radIdx {
+	switch a.radIdx.Get() {
 	case 1:
 		rad = theme.Radius6
 	case 2:
@@ -114,11 +130,11 @@ func (a *galleryApp) themeConfig() theme.Config {
 	return theme.Config{Mode: mode, Density: dens, Radius: rad}
 }
 
-func (a *galleryApp) view(c *ui.Context) {
-	tok := theme.Apply(c, a.themeConfig())
-	if c.Shortcut(ui.Cmd, ui.KeyK) {
-		a.cmdOpen = !a.cmdOpen
-	}
+func (a *galleryApp) view() {
+	theme.Bind(a.themeConfig)
+	ui.Shortcut(ui.Cmd, ui.KeyK, func() {
+		a.cmdOpen.Set(!a.cmdOpen.Peek())
+	})
 
 	sections := []satin.SidebarSectionDef{
 		{
@@ -144,131 +160,140 @@ func (a *galleryApp) view(c *ui.Context) {
 		},
 	}
 
-	ui.Row(c).Fill().Background(tok.Canvas).Children(func() {
-		satin.Sidebar(c, 220, &a.nav, sections, func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				icons.View(c, icons.Box, 18, tok.TextPrimary)
-				satin.H3(c, "Satin MyGo")
+	ui.Row().Style(
+		s.Width(s.Fill), s.Height(s.Fill),
+		theme.Style(func(tok *theme.Tokens) s.Attr {
+			return s.Background(tok.Canvas)
+		}),
+	).Children(func() {
+		satin.Sidebar(220, a.nav, sections, func() {
+			ui.Row().Style(
+				s.Align(s.Center), s.Gap(8),
+				theme.Style(func(tok *theme.Tokens) s.Attr {
+					return s.TextColor(tok.TextPrimary)
+				}),
+			).Children(func() {
+				icons.View(icons.Box, 18)
+				satin.H3("Satin MyGo")
 			})
 		}, func() {
-			satin.Button(c, "命令面板", satin.ButtonOptions{
+			satin.Button("命令面板", satin.ButtonOptions{
 				Variant: satin.ButtonSoft,
 				Size:    satin.SizeSM,
 				Icon:    icons.Command,
 				Full:    true,
-				OnClick: func() { a.cmdOpen = true },
+				OnClick: func() { a.cmdOpen.Set(true) },
 			})
 		})
 
-		ui.Column(c).Grow(1).FillHeight().Children(func() {
+		ui.Column().Style(s.Grow(1), s.Height(s.Fill)).Children(func() {
 			// 顶部实时令牌切换条
-			ui.Row(c).
-				FillWidth().
-				Height(48).
-				Padding(0, 16).
-				AlignItems(ui.Center).
-				Justify(ui.SpaceBetween).
-				Background(tok.Raised).
-				BorderWidth(0, 0, 1, 0).
-				BorderColor(tok.LineSubtle).
-				Children(func() {
-					ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
-						satin.Segmented(c, &a.modeIdx, "浅色", "深色")
-						satin.Segmented(c, &a.densIdx, "紧凑", "默认", "宽松")
-						satin.Segmented(c, &a.radIdx, "胶囊", "6px", "8px", "10px")
-					})
-					satin.Caption(c, "零 WebView · 零 CGO · 单源令牌")
+			ui.Row().Style(
+				s.Width(s.Fill), s.Height(48), s.Padding(0, 16), s.Align(s.Center), s.Justify(s.SpaceBetween),
+				s.BorderWidth(0, 0, 1, 0),
+				theme.Style(func(tok *theme.Tokens) s.Attr {
+					return s.Of(s.Background(tok.Raised), s.BorderColor(tok.LineSubtle))
+				}),
+			).Children(func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(10)).Children(func() {
+					satin.Segmented(a.modeIdx, "浅色", "深色")
+					satin.Segmented(a.densIdx, "紧凑", "默认", "宽松")
+					satin.Segmented(a.radIdx, "胶囊", "6px", "8px", "10px")
 				})
+				satin.Caption("零 WebView · 零 CGO · 单源令牌")
+			})
 
 			// 主视图区
-			ui.Box(c).Grow(1).FillWidth().Clip().Children(func() {
-				switch a.nav {
-				case "components":
-					a.renderComponents(c)
-				case "avatars-icons":
-					a.renderAvatarsIcons(c)
-				case "flow-media":
-					a.renderFlowMedia(c)
-				case "r-admin":
-					recipes.AdminTableView(c, a.admin)
-				case "r-settings":
-					recipes.SettingsView(c, a.settings)
-				case "r-auth":
-					recipes.AuthView(c, a.auth)
-				case "r-dash":
-					recipes.DashboardView(c, a.dash)
-				case "r-chat":
-					recipes.ChatRecipeView(c, a.chat)
-				case "r-landing":
-					recipes.LandingView(c, func() { a.nav = "r-wizard" })
-				case "r-order":
-					recipes.OrderView(c, a.order)
-				case "r-wizard":
-					recipes.WizardView(c, a.wizard)
-				}
+			ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.Overflow(s.Clip)).Children(func() {
+				ui.Dynamic(func() {
+					switch a.nav.Get() {
+					case "components":
+						a.renderComponents()
+					case "avatars-icons":
+						a.renderAvatarsIcons()
+					case "flow-media":
+						a.renderFlowMedia()
+					case "r-admin":
+						recipes.AdminTableView(a.admin)
+					case "r-settings":
+						recipes.SettingsView(a.settings)
+					case "r-auth":
+						recipes.AuthView(a.auth)
+					case "r-dash":
+						recipes.DashboardView(a.dash)
+					case "r-chat":
+						recipes.ChatRecipeView(a.chat)
+					case "r-landing":
+						recipes.LandingView(func() { a.nav.Set("r-wizard") })
+					case "r-order":
+						recipes.OrderView(a.order)
+					case "r-wizard":
+						recipes.WizardView(a.wizard)
+					}
+				})
 			})
 		})
 	})
 
-	satin.Dialog(c, &a.dialog, satin.DialogOptions{
+	satin.Dialog(a.dialog, satin.DialogOptions{
 		Title: "原生对话框预览",
 		Footer: func() {
-			satin.Button(c, "关闭", satin.ButtonOptions{Variant: satin.ButtonPrimary, OnClick: func() { a.dialog = false }})
+			satin.Button("关闭", satin.ButtonOptions{Variant: satin.ButtonPrimary, OnClick: func() { a.dialog.Set(false) }})
 		},
 	}, func() {
-		satin.Secondary(c, "支持 Esc 与点击遮罩关闭，阴影与圆角同步自 Satin DTCG 令牌。")
+		satin.Secondary("支持 Esc 与点击遮罩关闭，阴影与圆角同步自 Satin DTCG 令牌。")
 	})
 
-	satin.Drawer(c, &a.drawer, satin.DrawerOptions{Title: "侧滑抽屉预览"}, func() {
-		satin.Secondary(c, "平滑右侧滑入，不打断主页面状态。")
+	satin.Drawer(a.drawer, satin.DrawerOptions{Title: "侧滑抽屉预览"}, func() {
+		satin.Secondary("平滑右侧滑入，不打断主页面状态。")
 	})
 
-	satin.CmdK(c, &a.cmdOpen, &a.cmdQuery, []satin.CmdItem{
-		{ID: "c1", Group: "视图", Title: "切换到核心组件", Icon: icons.Component, Action: func() { a.nav = "components" }},
-		{ID: "c2", Group: "视图", Title: "切换到 AI 对话配方", Icon: icons.MessageSquare, Action: func() { a.nav = "r-chat" }},
-		{ID: "c3", Group: "主题", Title: "切换深浅外观", Icon: icons.Moon, Action: func() { a.modeIdx = 1 - a.modeIdx }},
+	satin.CmdK(a.cmdOpen, a.cmdQuery, []satin.CmdItem{
+		{ID: "c1", Group: "视图", Title: "切换到核心组件", Icon: icons.Component, Action: func() { a.nav.Set("components") }},
+		{ID: "c2", Group: "视图", Title: "切换到 AI 对话配方", Icon: icons.MessageSquare, Action: func() { a.nav.Set("r-chat") }},
+		{ID: "c3", Group: "主题", Title: "切换深浅外观", Icon: icons.Moon, Action: func() { a.modeIdx.Set(1 - a.modeIdx.Peek()) }},
 	})
 }
 
-func (a *galleryApp) renderComponents(c *ui.Context) {
-	satin.ScrollArea(c, func() {
-		ui.Column(c).FillWidth().Padding(24).Gap(16).Children(func() {
-			satin.Card(c, satin.CardOptions{Title: "按钮与浮层触发"}, func() {
-				ui.Row(c).Wrap().AlignItems(ui.Center).Gap(8).Children(func() {
-					satin.Button(c, "主按钮", satin.ButtonOptions{Variant: satin.ButtonPrimary, Icon: icons.Plus})
-					satin.Button(c, "次要描边", satin.ButtonOptions{Variant: satin.ButtonOutline})
-					satin.Button(c, "柔和按钮", satin.ButtonOptions{Variant: satin.ButtonSoft})
-					satin.Button(c, "幽灵按钮", satin.ButtonOptions{Variant: satin.ButtonGhost})
-					satin.Button(c, "危险实心", satin.ButtonOptions{Variant: satin.ButtonDanger})
-					satin.Button(c, "弱危险", satin.ButtonOptions{Variant: satin.ButtonDangerSoft})
-					satin.Button(c, "打开弹窗", satin.ButtonOptions{Variant: satin.ButtonOutline, OnClick: func() { a.dialog = true }})
-					satin.Button(c, "打开抽屉", satin.ButtonOptions{Variant: satin.ButtonOutline, OnClick: func() { a.drawer = true }})
+func (a *galleryApp) renderComponents() {
+	satin.ScrollArea(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(24), s.Gap(16)).Children(func() {
+			satin.Card(satin.CardOptions{Title: "按钮与浮层触发"}, func() {
+				ui.Row().Style(s.Wrap(true), s.Align(s.Center), s.Gap(8)).Children(func() {
+					satin.Button("主按钮", satin.ButtonOptions{Variant: satin.ButtonPrimary, Icon: icons.Plus})
+					satin.Button("次要描边", satin.ButtonOptions{Variant: satin.ButtonOutline})
+					satin.Button("柔和按钮", satin.ButtonOptions{Variant: satin.ButtonSoft})
+					satin.Button("幽灵按钮", satin.ButtonOptions{Variant: satin.ButtonGhost})
+					satin.Button("危险实心", satin.ButtonOptions{Variant: satin.ButtonDanger})
+					satin.Button("弱危险", satin.ButtonOptions{Variant: satin.ButtonDangerSoft})
+					satin.Button("打开弹窗", satin.ButtonOptions{Variant: satin.ButtonOutline, OnClick: func() { a.dialog.Set(true) }})
+					satin.Button("打开抽屉", satin.ButtonOptions{Variant: satin.ButtonOutline, OnClick: func() { a.drawer.Set(true) }})
 				})
 			})
-			satin.Grid(c, 2, 16, func() {
-				satin.Card(c, satin.CardOptions{Title: "表单控件"}, func() {
-					ui.Column(c).Gap(12).Children(func() {
-						satin.Field(c, satin.FieldOptions{Label: "工程名称", Required: true}, func() {
-							satin.Input(c, &a.inputVal, satin.InputOptions{Clearable: true})
+			satin.Grid(2, 16, func() {
+				satin.Card(satin.CardOptions{Title: "表单控件"}, func() {
+					ui.Column().Style(s.Gap(12)).Children(func() {
+						satin.Field(satin.FieldOptions{Label: "工程名称", Required: true}, func() {
+							satin.Input(a.inputVal, satin.InputOptions{Clearable: true})
 						})
-						satin.Field(c, satin.FieldOptions{Label: "访问口令"}, func() {
-							satin.Input(c, &a.passVal, satin.InputOptions{Password: true, ShowPass: &a.showPass})
+						satin.Field(satin.FieldOptions{Label: "访问口令"}, func() {
+							satin.Input(a.passVal, satin.InputOptions{Password: true, ShowPass: a.showPass})
 						})
-						ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
-							satin.NumberInput(c, &a.qty, satin.NumberOptions{Min: 1, Max: 99})
-							satin.DatePicker(c, &a.dt, &a.dtOpen)
+						ui.Row().Style(s.Align(s.Center), s.Gap(10)).Children(func() {
+							satin.NumberInput(a.qty, satin.NumberOptions{Min: 1, Max: 99})
+							satin.DatePicker(a.dt, a.dtOpen)
 						})
 					})
 				})
-				satin.Card(c, satin.CardOptions{Title: "选择与状态"}, func() {
-					ui.Column(c).Gap(12).Children(func() {
-						ui.Row(c).AlignItems(ui.Center).Gap(14).Children(func() {
-							satin.Checkbox(c, &a.agree, "启用自动归档")
-							satin.Switch(c, &a.swOn, "实时预览")
+				satin.Card(satin.CardOptions{Title: "选择与状态"}, func() {
+					ui.Column().Style(s.Gap(12)).Children(func() {
+						ui.Row().Style(s.Align(s.Center), s.Gap(14)).Children(func() {
+							satin.Checkbox(a.agree, "启用自动归档")
+							satin.Switch(a.swOn, "实时预览")
 						})
-						satin.Segmented(c, &a.seg, "全部", "待处理", "已完成")
-						satin.Slider(c, &a.slider, satin.SliderOptions{Min: 0, Max: 100, ShowValue: true})
-						satin.Select(c, &a.selModel, []satin.SelectOption[string]{
+						satin.Segmented(a.seg, "全部", "待处理", "已完成")
+						satin.Slider(a.slider, satin.SliderOptions{Min: 0, Max: 100, ShowValue: true})
+						satin.Select(a.selModel, []satin.SelectOption[string]{
 							{Value: "fast", Label: "分镜模型 · 快速"},
 							{Value: "fine", Label: "分镜模型 · 精细"},
 						}, "选择模型")
@@ -276,52 +301,57 @@ func (a *galleryApp) renderComponents(c *ui.Context) {
 				})
 			})
 		})
-	}).Fill()
+	}).Style(s.Width(s.Fill), s.Height(s.Fill))
 }
 
-func (a *galleryApp) renderAvatarsIcons(c *ui.Context) {
-	tok := theme.Of(c)
-	satin.ScrollArea(c, func() {
-		ui.Column(c).FillWidth().Padding(24).Gap(16).Children(func() {
-			satin.Card(c, satin.CardOptions{Title: "预设头像 C 方向（12 张，严禁文字头像）"}, func() {
-				ui.Column(c).Gap(12).Children(func() {
-					ui.Row(c).Wrap().Gap(10).Children(func() {
+func (a *galleryApp) renderAvatarsIcons() {
+	satin.ScrollArea(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(24), s.Gap(16)).Children(func() {
+			satin.Card(satin.CardOptions{Title: "预设头像 C 方向（12 张，严禁文字头像）"}, func() {
+				ui.Column().Style(s.Gap(12)).Children(func() {
+					ui.Row().Style(s.Wrap(true), s.Gap(10)).Children(func() {
 						for _, id := range avatars.IDs() {
-							avatars.View(c, avatars.Options{ID: id, Size: 42})
+							avatars.View(avatars.Options{ID: id, Size: 42})
 						}
 					})
-					ui.Row(c).Wrap().Gap(8).Children(func() {
+					ui.Row().Style(s.Wrap(true), s.Gap(8)).Children(func() {
 						for _, id := range avatars.IDs() {
-							avatars.View(c, avatars.Options{ID: id, Size: 22})
+							avatars.View(avatars.Options{ID: id, Size: 22})
 						}
 					})
 				})
 			})
-			satin.Card(c, satin.CardOptions{Title: fmt.Sprintf("单色线性图标（共 %d 个）", icons.Count)}, func() {
-				ui.Row(c).Wrap().Gap(12).Children(func() {
+			satin.Card(satin.CardOptions{Title: fmt.Sprintf("单色线性图标（共 %d 个）", icons.Count)}, func() {
+				ui.Row().Style(s.Wrap(true), s.Gap(12)).Children(func() {
 					for _, name := range registry.Names() {
 						def, _ := registry.ByName(name)
-						ui.Box(c).Size(34, 34).Radius(tok.Radii.MD).Background(tok.Canvas).Center().Tooltip(name).Children(func() {
-							icons.View(c, def, 17, tok.TextPrimary)
+						cell := ui.Box().Style(
+							s.Width(34), s.Height(34), s.Align(s.Center), s.Justify(s.Center),
+							theme.Style(func(tok *theme.Tokens) s.Attr {
+								return s.Of(s.Radius(tok.Radii.MD), s.Background(tok.Canvas), s.TextColor(tok.TextPrimary))
+							}),
+						).Children(func() {
+							icons.View(def, 17)
 						})
+						satin.Tooltip(cell, name)
 					}
 				})
 			})
 		})
-	}).Fill()
+	}).Style(s.Width(s.Fill), s.Height(s.Fill))
 }
 
-func (a *galleryApp) renderFlowMedia(c *ui.Context) {
-	satin.ScrollArea(c, func() {
-		ui.Column(c).FillWidth().Padding(24).Gap(16).Children(func() {
-			satin.Card(c, satin.CardOptions{Title: "原生流程图画布"}, func() {
-				flow.View(c, &a.flowSt, a.nodes, a.edges, flow.Options{Height: 340, Minimap: true})
+func (a *galleryApp) renderFlowMedia() {
+	satin.ScrollArea(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(24), s.Gap(16)).Children(func() {
+			satin.Card(satin.CardOptions{Title: "原生流程图画布"}, func() {
+				flow.View(a.flowSt, a.nodes, a.edges, flow.Options{Height: 340, Minimap: true})
 			})
-			satin.Card(c, satin.CardOptions{Title: "原生音频控制条（音量条向左展开）"}, func() {
-				media.AudioPlayer(c, "雨夜站台环境音 · 第 2 轨", &a.player)
+			satin.Card(satin.CardOptions{Title: "原生音频控制条（音量条向左展开）"}, func() {
+				media.AudioPlayer("雨夜站台环境音 · 第 2 轨", a.player)
 			})
 		})
-	}).Fill()
+	}).Style(s.Width(s.Fill), s.Height(s.Fill))
 }
 
 func main() {

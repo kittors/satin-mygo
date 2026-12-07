@@ -3,13 +3,14 @@ package satin
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/kittors/satin-mygo/icons"
 	"github.com/kittors/satin-mygo/motion"
 	"github.com/kittors/satin-mygo/theme"
 )
 
-func toneColors(tok *theme.Tokens, tone Tone) (bg, fg, dot ui.Color) {
+func toneColors(tok *theme.Tokens, tone Tone) (bg, fg, dot s.Color) {
 	switch tone {
 	case ToneAccent:
 		return tok.Accent.Alpha(0.10), tok.TextPrimary, tok.Accent
@@ -34,14 +35,18 @@ func toneColors(tok *theme.Tokens, tone Tone) (bg, fg, dot ui.Color) {
 }
 
 // Dot 语义状态圆点（常用于表格状态列、列表状态提示；绝不将"已暂停"标为危险红）。
-func Dot(c *ui.Context, tone Tone, size ...float32) ui.Element {
-	tok := theme.Of(c)
+func Dot(tone Tone, size ...float32) ui.Element {
 	sz := float32(7)
 	if len(size) > 0 && size[0] > 0 {
 		sz = size[0]
 	}
-	_, _, dot := toneColors(tok, tone)
-	return ui.Box(c).Size(sz, sz).Radius(sz / 2).Background(dot).Shrink(0)
+	return ui.Box().Style(
+		s.Width(sz), s.Height(sz), s.Radius(sz/2), s.NoShrink(true),
+		theme.Style(func(tok *theme.Tokens) s.Attr {
+			_, _, dot := toneColors(tok, tone)
+			return s.Background(dot)
+		}),
+	)
 }
 
 // BadgeOptions 徽标选项（对齐 Web .sn-tag：默认中性淡灰底 + 6px 语义彩点，克制不花哨）。
@@ -53,37 +58,47 @@ type BadgeOptions struct {
 }
 
 // Badge 状态徽标（对齐 Web data.css .sn-tag：高度 24px、胶囊圆角、单行不折行、默认中性底 + 6px 语义色点）。
-func Badge(c *ui.Context, text string, opts ...BadgeOptions) ui.Element {
-	tok := theme.Of(c)
+func Badge(text string, opts ...BadgeOptions) ui.Element {
 	var o BadgeOptions
 	if len(opts) > 0 {
 		o = opts[0]
 	}
-	bg, fg, dot := tok.FillSubtle, tok.TextSecondary, tok.TextTertiary
-	if o.Tinted {
-		bg, fg, dot = toneColors(tok, o.Tone)
-	} else {
+	resolve := func(tok *theme.Tokens) (bg, fg, dot s.Color) {
+		bg, fg, dot = tok.FillSubtle, tok.TextSecondary, tok.TextTertiary
+		if o.Tinted {
+			return toneColors(tok, o.Tone)
+		}
 		_, _, dot = toneColors(tok, o.Tone)
 		if !o.Dot && o.Tone != ToneNeutral {
 			bg, fg, dot = toneColors(tok, o.Tone)
 		}
+		return bg, fg, dot
 	}
-	return ui.Row(c).
-		AlignItems(ui.Center).
-		Height(24).
-		Gap(6).
-		Padding(0, 8).
-		Radius(tok.Radii.Full).
-		Background(bg).
-		Shrink(0).
-		Children(func() {
-			if o.Dot {
-				ui.Box(c).Size(6, 6).Radius(3).Background(dot).Shrink(0)
-			} else if o.Icon != "" {
-				icons.View(c, o.Icon, 12, fg)
-			}
-			ui.Text(c, text).FontSize(tok.Type.Caption).FontWeight(500).FontFeatures("tnum").TextColor(fg).SingleLine()
-		})
+	return ui.Row().Style(
+		s.Align(s.Center), s.Height(24), s.Gap(6), s.Padding(0, 8), s.NoShrink(true),
+		theme.Style(func(tok *theme.Tokens) s.Attr {
+			bg, fg, _ := resolve(tok)
+			return s.Of(s.Radius(tok.Radii.Full), s.Background(bg), s.TextColor(fg))
+		}),
+	).Children(func() {
+		if o.Dot {
+			ui.Box().Style(
+				s.Width(6), s.Height(6), s.Radius(3), s.NoShrink(true),
+				theme.Style(func(tok *theme.Tokens) s.Attr {
+					_, _, dot := resolve(tok)
+					return s.Background(dot)
+				}),
+			)
+		} else if o.Icon != "" {
+			icons.View(o.Icon, 12)
+		}
+		ui.Text(text).Style(
+			s.FontWeight(500), s.FontFeatures("tnum"), s.SingleLine(true),
+			theme.Style(func(tok *theme.Tokens) s.Attr {
+				return s.FontSize(tok.Type.Caption)
+			}),
+		)
+	})
 }
 
 // TagOptions 标签选项（可移除）。
@@ -94,108 +109,116 @@ type TagOptions struct {
 }
 
 // Tag 紧凑标签（对齐 Web .sn-chip.sn-tag：24px 高、胶囊圆角、中性柔和底，单行不折行，移除钮带按下 0.92 缩放）。
-func Tag(c *ui.Context, text string, opts ...TagOptions) ui.Element {
-	tok := theme.Of(c)
+func Tag(text string, opts ...TagOptions) ui.Element {
 	var o TagOptions
 	if len(opts) > 0 {
 		o = opts[0]
-	}
-	bg, fg := tok.FillSubtle, tok.TextSecondary
-	if o.Tone != ToneNeutral {
-		bg, fg, _ = toneColors(tok, o.Tone)
 	}
 	padR := float32(8)
 	if o.Removable {
 		padR = 4
 	}
-	return ui.Row(c).
-		AlignItems(ui.Center).
-		Height(24).
-		Gap(4).
-		Padding(0, padR, 0, 10).
-		Radius(tok.Radii.Full).
-		Background(bg).
-		Shrink(0).
-		Children(func() {
-			ui.Text(c, text).FontSize(tok.Type.Caption).FontWeight(500).TextColor(fg).SingleLine()
-			if o.Removable {
-				rm := ui.ButtonBase(c).
-					Label("移除 " + text).
-					Size(16, 16).
-					Radius(8).
-					Center().
-					Cursor(ui.CursorPointer).
-					Transition(motion.HoverColors())
-				rmFg := tok.TextTertiary
-				if rm.Hovered() {
-					rm = rm.Background(tok.BtnGhostActive)
-					rmFg = tok.TextPrimary
-				}
-				sc := motion.PressScale(rm, rm.Pressed(), theme.PressScaleIcon)
-				rm = rm.Scale(sc, sc)
-				rm.Children(func() {
-					icons.View(c, icons.X, 10, rmFg)
-				})
-				if rm.Clicked() && o.OnRemove != nil {
-					o.OnRemove()
-				}
+	return ui.Row().Style(
+		s.Align(s.Center), s.Height(24), s.Gap(4), s.Padding(0, padR, 0, 10), s.NoShrink(true),
+		theme.Style(func(tok *theme.Tokens) s.Attr {
+			bg, fg := tok.FillSubtle, tok.TextSecondary
+			if o.Tone != ToneNeutral {
+				bg, fg, _ = toneColors(tok, o.Tone)
 			}
-		})
+			return s.Of(s.Radius(tok.Radii.Full), s.Background(bg), s.TextColor(fg))
+		}),
+	).Children(func() {
+		ui.Text(text).Style(
+			s.FontWeight(500), s.SingleLine(true),
+			theme.Style(func(tok *theme.Tokens) s.Attr {
+				return s.FontSize(tok.Type.Caption)
+			}),
+		)
+		if o.Removable {
+			rm := ui.ButtonBase().Label("移除 "+text).Style(
+				s.Width(16), s.Height(16), s.Radius(8),
+				s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
+				motion.ButtonTransition(),
+				motion.PressScaleState(theme.PressScaleIcon),
+				theme.Style(func(tok *theme.Tokens) s.Attr {
+					return s.Of(
+						s.TextColor(tok.TextTertiary),
+						s.Hover(s.Background(tok.BtnGhostActive), s.TextColor(tok.TextPrimary)),
+					)
+				}),
+			)
+			if o.OnRemove != nil {
+				rm.OnClick(o.OnRemove)
+			}
+			rm.Children(func() {
+				icons.View(icons.X, 10)
+			})
+		}
+	})
 }
 
 // Chip 可切换的筛选芯片（对齐 Web buttons.css .sn-chip：28px 高胶囊，选中平滑展开对勾并切为柔和深灰底 FillActive）。
-func Chip(c *ui.Context, label string, selected *bool, icon ...icons.Def) ui.Element {
-	tok := theme.Of(c)
-	on := selected != nil && *selected
-	b := ui.ButtonBase(c).
-		Height(28).
-		Padding(0, 12).
-		AlignItems(ui.Center).
-		Radius(tok.Radii.Full).
-		Shrink(0).
-		Cursor(ui.CursorPointer).
-		Transition(motion.HoverColors())
+func Chip(label string, selected *ui.Signal[bool], icon ...icons.Def) ui.Element {
+	ic := icons.Check
+	if len(icon) > 0 && icon[0] != "" {
+		ic = icon[0]
+	}
+	isOn := func() bool {
+		return selected != nil && selected.Get()
+	}
+	icProg := ui.AnimateTo(func() float32 {
+		return boolF(isOn())
+	}, ui.Animation{Duration: 200 * time.Millisecond, Ease: motion.EaseOutStrong})
 
-	bg, fg, border := ui.Transparent, tok.TextSecondary, tok.BtnOutlineLine
-	if on {
-		bg, fg, border = tok.BtnSoftActive, tok.TextPrimary, ui.Transparent
-		if b.Hovered() {
-			bg = tok.FillActive
-		}
-	} else {
-		if b.Hovered() {
-			bg, fg = tok.BtnGhostHover, tok.TextPrimary
-		}
-		if b.Pressed() {
-			bg = tok.BtnGhostActive
-		}
-	}
-	scale := motion.PressScale(b, b.Pressed(), theme.PressScaleText)
-	if motion.Reduced(c) {
-		scale = 1
-	}
-	icProg := b.AnimateWith("sn-chip-ic", boolF(on), 200*time.Millisecond, motion.EaseOutStrong)
-	if motion.Reduced(c) {
-		icProg = boolF(on)
-	}
-	b.Background(bg).Scale(scale, scale).Gap(6 * icProg)
-	if border.A > 0 {
-		b.Border(1, border)
+	b := ui.ButtonBase().Style(
+		s.Height(28), s.Padding(0, 12), s.Align(s.Center), s.NoShrink(true), s.Cursor(s.CursorPointer),
+		s.Gap(func() float32 { return 6 * icProg.Get() }),
+		motion.ButtonTransition(),
+		motion.PressScaleState(theme.PressScaleText),
+		theme.Style(func(tok *theme.Tokens) s.Attr {
+			if isOn() {
+				return s.Of(
+					s.Radius(tok.Radii.Full),
+					s.Background(tok.BtnSoftActive),
+					s.TextColor(tok.TextPrimary),
+					s.BorderWidth(0),
+					s.Hover(s.Background(tok.FillActive)),
+				)
+			}
+			return s.Of(
+				s.Radius(tok.Radii.Full),
+				s.Background(s.Transparent),
+				s.TextColor(tok.TextSecondary),
+				s.BorderWidth(1),
+				s.BorderColor(tok.BtnOutlineLine),
+				s.Hover(s.Background(tok.BtnGhostHover), s.TextColor(tok.TextPrimary)),
+				s.Pressed(s.Background(tok.BtnGhostActive), s.TextColor(tok.TextPrimary)),
+			)
+		}),
+	)
+	if selected != nil {
+		b.OnClick(func() {
+			selected.Set(!selected.Peek())
+		})
 	}
 	b.Children(func() {
-		if icProg > 0.02 {
-			ic := icons.Check
-			if len(icon) > 0 && icon[0] != "" {
-				ic = icon[0]
-			}
-			ui.Box(c).Width(14 * icProg).Height(14).Center().Opacity(icProg).Scale(0.7+0.3*icProg, 0.7+0.3*icProg).Clip().Shrink(0).Children(func() {
-				icons.View(c, ic, 14, fg)
-			})
-		}
-		ui.Text(c, label).FontSize(tok.Type.Small).FontWeight(400).TextColor(fg).SingleLine()
+		ui.Box().Style(
+			s.Width(func() s.Length { return s.Px(14 * icProg.Get()) }),
+			s.Height(14), s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip), s.NoShrink(true),
+			ui.LiveOpacity(icProg),
+			ui.LivePose(func() s.Transform {
+				k := 0.7 + 0.3*icProg.Get()
+				return s.Transform{Scale: k}
+			}),
+		).Children(func() {
+			icons.View(ic, 14)
+		})
+		ui.Text(label).Style(
+			s.FontWeight(400), s.SingleLine(true),
+			theme.Style(func(tok *theme.Tokens) s.Attr {
+				return s.FontSize(tok.Type.Small)
+			}),
+		)
 	})
-	if b.Clicked() && selected != nil {
-		*selected = !*selected
-	}
 	return b
 }

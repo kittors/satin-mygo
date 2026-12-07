@@ -2,28 +2,28 @@
 
 package theme
 
-import "github.com/egoist/mygo/ui"
+import s "github.com/egoist/mygo/style"
 
 // ShadowLayer 描述单层阴影（直接映射自 DTCG shadow 令牌）。
 type ShadowLayer struct {
 	X, Y, Blur, Spread float32
-	Color              ui.Color
+	Color              s.Color
 	Inset              bool
 }
 
 // AvatarPalette 为 12 张 C 方向预设头像的 11 色语义表（深色压暗不反色）。
 type AvatarPalette struct {
-	Bg     ui.Color
-	Ink    ui.Color
-	Face   ui.Color
-	Black  ui.Color
-	Brown  ui.Color
-	Gray   ui.Color
-	Blue   ui.Color
-	Green  ui.Color
-	Pink   ui.Color
-	Violet ui.Color
-	Beard  ui.Color
+	Bg     s.Color
+	Ink    s.Color
+	Face   s.Color
+	Black  s.Color
+	Brown  s.Color
+	Gray   s.Color
+	Blue   s.Color
+	Green  s.Color
+	Pink   s.Color
+	Violet s.Color
+	Beard  s.Color
 }
 
 // Shadows 为全部层级阴影预设。
@@ -39,231 +39,231 @@ type Shadows struct {
 // Palette 为 Satin 浅色/深色完整色彩与阴影集合（单源同步自 spec/tokens）。
 type Palette struct {
 	Dark                bool
-	Canvas              ui.Color
-	Raised              ui.Color
-	Overlay             ui.Color
-	Sunken              ui.Color
-	FillHover           ui.Color
-	FillActive          ui.Color
-	FillHoverSolid      ui.Color
-	FillActiveSolid     ui.Color
-	FillSubtle          ui.Color
-	Scrim               ui.Color
-	TextPrimary         ui.Color
-	TextSecondary       ui.Color
-	TextTertiary        ui.Color
-	TextDisabled        ui.Color
-	TextOnAccent        ui.Color
-	LineSubtle          ui.Color
-	LineControl         ui.Color
-	LineControlHover    ui.Color
-	LineFocus           ui.Color
-	Accent              ui.Color
-	Danger              ui.Color
-	DangerRing          ui.Color
-	Success             ui.Color
-	Warning             ui.Color
-	FieldBg             ui.Color
-	Ring                ui.Color
-	CardLine            ui.Color
-	BtnPrimary          ui.Color
-	BtnPrimaryHover     ui.Color
-	BtnPrimaryActive    ui.Color
-	BtnOnPrimary        ui.Color
-	BtnOutline          ui.Color
-	BtnOutlineHover     ui.Color
-	BtnOutlineActive    ui.Color
-	BtnOutlineLine      ui.Color
-	BtnOutlineLineHover ui.Color
-	BtnSoft             ui.Color
-	BtnSoftHover        ui.Color
-	BtnSoftActive       ui.Color
-	BtnGhostHover       ui.Color
-	BtnGhostActive      ui.Color
-	BtnDanger           ui.Color
-	BtnDangerHover      ui.Color
-	BtnDangerActive     ui.Color
-	BtnDangerSoft       ui.Color
-	BtnDangerSoftHover  ui.Color
-	BtnDangerSoftActive ui.Color
-	TooltipBg           ui.Color
-	TooltipFg           ui.Color
-	MenuBg              ui.Color
-	SkeletonShine       ui.Color
-	ScrollbarThumb      ui.Color
-	ScrollbarThumbHover ui.Color
-	FlowDot             ui.Color
-	TableSelectionRing  ui.Color
-	TableRangeLine      ui.Color
-	TableGuideLine      ui.Color
-	TableTreeLine       ui.Color
+	Canvas              s.Color
+	Raised              s.Color
+	Overlay             s.Color
+	Sunken              s.Color
+	FillHover           s.Color
+	FillActive          s.Color
+	FillHoverSolid      s.Color
+	FillActiveSolid     s.Color
+	FillSubtle          s.Color
+	Scrim               s.Color
+	TextPrimary         s.Color
+	TextSecondary       s.Color
+	TextTertiary        s.Color
+	TextDisabled        s.Color
+	TextOnAccent        s.Color
+	LineSubtle          s.Color
+	LineControl         s.Color
+	LineControlHover    s.Color
+	LineFocus           s.Color
+	Accent              s.Color
+	Danger              s.Color
+	DangerRing          s.Color
+	Success             s.Color
+	Warning             s.Color
+	FieldBg             s.Color
+	Ring                s.Color
+	CardLine            s.Color
+	BtnPrimary          s.Color
+	BtnPrimaryHover     s.Color
+	BtnPrimaryActive    s.Color
+	BtnOnPrimary        s.Color
+	BtnOutline          s.Color
+	BtnOutlineHover     s.Color
+	BtnOutlineActive    s.Color
+	BtnOutlineLine      s.Color
+	BtnOutlineLineHover s.Color
+	BtnSoft             s.Color
+	BtnSoftHover        s.Color
+	BtnSoftActive       s.Color
+	BtnGhostHover       s.Color
+	BtnGhostActive      s.Color
+	BtnDanger           s.Color
+	BtnDangerHover      s.Color
+	BtnDangerActive     s.Color
+	BtnDangerSoft       s.Color
+	BtnDangerSoftHover  s.Color
+	BtnDangerSoftActive s.Color
+	TooltipBg           s.Color
+	TooltipFg           s.Color
+	MenuBg              s.Color
+	SkeletonShine       s.Color
+	ScrollbarThumb      s.Color
+	ScrollbarThumbHover s.Color
+	FlowDot             s.Color
+	TableSelectionRing  s.Color
+	TableRangeLine      s.Color
+	TableGuideLine      s.Color
+	TableTreeLine       s.Color
 	Avatar              AvatarPalette
 	Shadow              Shadows
 }
 
 var lightPalette = Palette{
 	Dark:                false,
-	Canvas:              ui.RGBA(247, 247, 249, 1),
-	Raised:              ui.RGBA(255, 255, 255, 1),
-	Overlay:             ui.RGBA(255, 255, 255, 1),
-	Sunken:              ui.RGBA(240, 240, 244, 1),
-	FillHover:           ui.RGBA(0, 0, 0, 0.04),
-	FillActive:          ui.RGBA(0, 0, 0, 0.07),
-	FillHoverSolid:      ui.RGBA(245, 245, 245, 1),
-	FillActiveSolid:     ui.RGBA(237, 237, 237, 1),
-	FillSubtle:          ui.RGBA(0, 0, 0, 0.05),
-	Scrim:               ui.RGBA(0, 0, 0, 0.3),
-	TextPrimary:         ui.RGBA(29, 29, 31, 1),
-	TextSecondary:       ui.RGBA(66, 66, 69, 1),
-	TextTertiary:        ui.RGBA(110, 110, 115, 1),
-	TextDisabled:        ui.RGBA(174, 174, 178, 1),
-	TextOnAccent:        ui.RGBA(255, 255, 255, 1),
-	LineSubtle:          ui.RGBA(0, 0, 0, 0.08),
-	LineControl:         ui.RGBA(0, 0, 0, 0.14),
-	LineControlHover:    ui.RGBA(0, 0, 0, 0.24),
-	LineFocus:           ui.RGBA(0, 0, 0, 0.4),
-	Accent:              ui.RGBA(29, 29, 31, 1),
-	Danger:              ui.RGBA(217, 45, 32, 1),
-	DangerRing:          ui.RGBA(217, 45, 32, 0.14),
-	Success:             ui.RGBA(36, 138, 61, 1),
-	Warning:             ui.RGBA(178, 80, 0, 1),
-	FieldBg:             ui.RGBA(255, 255, 255, 1),
-	Ring:                ui.RGBA(0, 0, 0, 0.07),
-	CardLine:            ui.RGBA(0, 0, 0, 0.06),
-	BtnPrimary:          ui.RGBA(29, 29, 31, 1),
-	BtnPrimaryHover:     ui.RGBA(61, 61, 62, 1),
-	BtnPrimaryActive:    ui.RGBA(25, 25, 27, 1),
-	BtnOnPrimary:        ui.RGBA(255, 255, 255, 1),
-	BtnOutline:          ui.RGBA(255, 255, 255, 1),
-	BtnOutlineHover:     ui.RGBA(245, 245, 247, 1),
-	BtnOutlineActive:    ui.RGBA(235, 235, 238, 1),
-	BtnOutlineLine:      ui.RGBA(0, 0, 0, 0.12),
-	BtnOutlineLineHover: ui.RGBA(0, 0, 0, 0.2),
-	BtnSoft:             ui.RGBA(0, 0, 0, 0.05),
-	BtnSoftHover:        ui.RGBA(0, 0, 0, 0.085),
-	BtnSoftActive:       ui.RGBA(0, 0, 0, 0.12),
-	BtnGhostHover:       ui.RGBA(0, 0, 0, 0.055),
-	BtnGhostActive:      ui.RGBA(0, 0, 0, 0.09),
-	BtnDanger:           ui.RGBA(217, 45, 32, 1),
-	BtnDangerHover:      ui.RGBA(196, 41, 29, 1),
-	BtnDangerActive:     ui.RGBA(180, 35, 24, 1),
-	BtnDangerSoft:       ui.RGBA(217, 45, 32, 0.08),
-	BtnDangerSoftHover:  ui.RGBA(217, 45, 32, 0.13),
-	BtnDangerSoftActive: ui.RGBA(217, 45, 32, 0.18),
-	TooltipBg:           ui.RGBA(29, 29, 31, 1),
-	TooltipFg:           ui.RGBA(245, 245, 247, 1),
-	MenuBg:              ui.RGBA(255, 255, 255, 1),
-	SkeletonShine:       ui.RGBA(255, 255, 255, 0.75),
-	ScrollbarThumb:      ui.RGBA(0, 0, 0, 0.26),
-	ScrollbarThumbHover: ui.RGBA(0, 0, 0, 0.44),
-	FlowDot:             ui.RGBA(0, 0, 0, 0.12),
-	TableSelectionRing:  ui.RGBA(29, 29, 31, 0.45),
-	TableRangeLine:      ui.RGBA(29, 29, 31, 0.52),
-	TableGuideLine:      ui.RGBA(29, 29, 31, 0.48),
-	TableTreeLine:       ui.RGBA(29, 29, 31, 0.12),
+	Canvas:              s.RGBA(247, 247, 249, 1),
+	Raised:              s.RGBA(255, 255, 255, 1),
+	Overlay:             s.RGBA(255, 255, 255, 1),
+	Sunken:              s.RGBA(240, 240, 244, 1),
+	FillHover:           s.RGBA(0, 0, 0, 0.04),
+	FillActive:          s.RGBA(0, 0, 0, 0.07),
+	FillHoverSolid:      s.RGBA(245, 245, 245, 1),
+	FillActiveSolid:     s.RGBA(237, 237, 237, 1),
+	FillSubtle:          s.RGBA(0, 0, 0, 0.05),
+	Scrim:               s.RGBA(0, 0, 0, 0.3),
+	TextPrimary:         s.RGBA(29, 29, 31, 1),
+	TextSecondary:       s.RGBA(66, 66, 69, 1),
+	TextTertiary:        s.RGBA(110, 110, 115, 1),
+	TextDisabled:        s.RGBA(174, 174, 178, 1),
+	TextOnAccent:        s.RGBA(255, 255, 255, 1),
+	LineSubtle:          s.RGBA(0, 0, 0, 0.08),
+	LineControl:         s.RGBA(0, 0, 0, 0.14),
+	LineControlHover:    s.RGBA(0, 0, 0, 0.24),
+	LineFocus:           s.RGBA(0, 0, 0, 0.4),
+	Accent:              s.RGBA(29, 29, 31, 1),
+	Danger:              s.RGBA(217, 45, 32, 1),
+	DangerRing:          s.RGBA(217, 45, 32, 0.14),
+	Success:             s.RGBA(36, 138, 61, 1),
+	Warning:             s.RGBA(178, 80, 0, 1),
+	FieldBg:             s.RGBA(255, 255, 255, 1),
+	Ring:                s.RGBA(0, 0, 0, 0.07),
+	CardLine:            s.RGBA(0, 0, 0, 0.06),
+	BtnPrimary:          s.RGBA(29, 29, 31, 1),
+	BtnPrimaryHover:     s.RGBA(61, 61, 62, 1),
+	BtnPrimaryActive:    s.RGBA(25, 25, 27, 1),
+	BtnOnPrimary:        s.RGBA(255, 255, 255, 1),
+	BtnOutline:          s.RGBA(255, 255, 255, 1),
+	BtnOutlineHover:     s.RGBA(245, 245, 247, 1),
+	BtnOutlineActive:    s.RGBA(235, 235, 238, 1),
+	BtnOutlineLine:      s.RGBA(0, 0, 0, 0.12),
+	BtnOutlineLineHover: s.RGBA(0, 0, 0, 0.2),
+	BtnSoft:             s.RGBA(0, 0, 0, 0.05),
+	BtnSoftHover:        s.RGBA(0, 0, 0, 0.085),
+	BtnSoftActive:       s.RGBA(0, 0, 0, 0.12),
+	BtnGhostHover:       s.RGBA(0, 0, 0, 0.055),
+	BtnGhostActive:      s.RGBA(0, 0, 0, 0.09),
+	BtnDanger:           s.RGBA(217, 45, 32, 1),
+	BtnDangerHover:      s.RGBA(196, 41, 29, 1),
+	BtnDangerActive:     s.RGBA(180, 35, 24, 1),
+	BtnDangerSoft:       s.RGBA(217, 45, 32, 0.08),
+	BtnDangerSoftHover:  s.RGBA(217, 45, 32, 0.13),
+	BtnDangerSoftActive: s.RGBA(217, 45, 32, 0.18),
+	TooltipBg:           s.RGBA(29, 29, 31, 1),
+	TooltipFg:           s.RGBA(245, 245, 247, 1),
+	MenuBg:              s.RGBA(255, 255, 255, 1),
+	SkeletonShine:       s.RGBA(255, 255, 255, 0.75),
+	ScrollbarThumb:      s.RGBA(0, 0, 0, 0.26),
+	ScrollbarThumbHover: s.RGBA(0, 0, 0, 0.44),
+	FlowDot:             s.RGBA(0, 0, 0, 0.12),
+	TableSelectionRing:  s.RGBA(29, 29, 31, 0.45),
+	TableRangeLine:      s.RGBA(29, 29, 31, 0.52),
+	TableGuideLine:      s.RGBA(29, 29, 31, 0.48),
+	TableTreeLine:       s.RGBA(29, 29, 31, 0.12),
 	Avatar: AvatarPalette{
-		Bg:     ui.RGBA(240, 240, 244, 1),
-		Ink:    ui.RGBA(66, 66, 69, 1),
-		Face:   ui.RGBA(250, 250, 250, 1),
-		Black:  ui.RGBA(63, 58, 55, 1),
-		Brown:  ui.RGBA(91, 70, 55, 1),
-		Gray:   ui.RGBA(201, 198, 193, 1),
-		Blue:   ui.RGBA(199, 208, 218, 1),
-		Green:  ui.RGBA(205, 213, 200, 1),
-		Pink:   ui.RGBA(220, 207, 203, 1),
-		Violet: ui.RGBA(213, 209, 223, 1),
-		Beard:  ui.RGBA(149, 142, 136, 1),
+		Bg:     s.RGBA(240, 240, 244, 1),
+		Ink:    s.RGBA(66, 66, 69, 1),
+		Face:   s.RGBA(250, 250, 250, 1),
+		Black:  s.RGBA(63, 58, 55, 1),
+		Brown:  s.RGBA(91, 70, 55, 1),
+		Gray:   s.RGBA(201, 198, 193, 1),
+		Blue:   s.RGBA(199, 208, 218, 1),
+		Green:  s.RGBA(205, 213, 200, 1),
+		Pink:   s.RGBA(220, 207, 203, 1),
+		Violet: s.RGBA(213, 209, 223, 1),
+		Beard:  s.RGBA(149, 142, 136, 1),
 	},
 	Shadow: Shadows{
-		Card:    []ShadowLayer{{X: 0, Y: 1, Blur: 3, Spread: 0, Color: ui.RGBA(0, 0, 0, 0.04), Inset: false}},
-		E1:      []ShadowLayer{{X: 0, Y: 8, Blur: 24, Spread: 0, Color: ui.RGBA(0, 0, 0, 0.1), Inset: false}, {X: 0, Y: 0, Blur: 0, Spread: 1, Color: ui.RGBA(0, 0, 0, 0.06), Inset: false}},
-		E2:      []ShadowLayer{{X: 0, Y: 24, Blur: 64, Spread: 0, Color: ui.RGBA(0, 0, 0, 0.16), Inset: false}, {X: 0, Y: 0, Blur: 0, Spread: 1, Color: ui.RGBA(0, 0, 0, 0.06), Inset: false}},
-		Tooltip: []ShadowLayer{{X: 0, Y: 4, Blur: 14, Spread: 0, Color: ui.RGBA(0, 0, 0, 0.14), Inset: false}},
-		Menu:    []ShadowLayer{{X: 0, Y: 18, Blur: 34, Spread: 0, Color: ui.RGBA(0, 0, 0, 0.12), Inset: false}, {X: 0, Y: 2, Blur: 4, Spread: 0, Color: ui.RGBA(0, 0, 0, 0.05), Inset: false}, {X: 0, Y: 0, Blur: 0, Spread: 1, Color: ui.RGBA(0, 0, 0, 0.06), Inset: false}, {X: 0, Y: 1, Blur: 0, Spread: 0, Color: ui.RGBA(255, 255, 255, 0.74), Inset: true}},
-		Lift:    []ShadowLayer{{X: 0, Y: 0, Blur: 0, Spread: 1, Color: ui.RGBA(0, 0, 0, 0.14), Inset: true}, {X: 0, Y: 12, Blur: 28, Spread: -10, Color: ui.RGBA(0, 0, 0, 0.26), Inset: false}, {X: 0, Y: 2, Blur: 6, Spread: -2, Color: ui.RGBA(0, 0, 0, 0.1), Inset: false}},
+		Card:    []ShadowLayer{{X: 0, Y: 1, Blur: 3, Spread: 0, Color: s.RGBA(0, 0, 0, 0.04), Inset: false}},
+		E1:      []ShadowLayer{{X: 0, Y: 8, Blur: 24, Spread: 0, Color: s.RGBA(0, 0, 0, 0.1), Inset: false}, {X: 0, Y: 0, Blur: 0, Spread: 1, Color: s.RGBA(0, 0, 0, 0.06), Inset: false}},
+		E2:      []ShadowLayer{{X: 0, Y: 24, Blur: 64, Spread: 0, Color: s.RGBA(0, 0, 0, 0.16), Inset: false}, {X: 0, Y: 0, Blur: 0, Spread: 1, Color: s.RGBA(0, 0, 0, 0.06), Inset: false}},
+		Tooltip: []ShadowLayer{{X: 0, Y: 4, Blur: 14, Spread: 0, Color: s.RGBA(0, 0, 0, 0.14), Inset: false}},
+		Menu:    []ShadowLayer{{X: 0, Y: 18, Blur: 34, Spread: 0, Color: s.RGBA(0, 0, 0, 0.12), Inset: false}, {X: 0, Y: 2, Blur: 4, Spread: 0, Color: s.RGBA(0, 0, 0, 0.05), Inset: false}, {X: 0, Y: 0, Blur: 0, Spread: 1, Color: s.RGBA(0, 0, 0, 0.06), Inset: false}, {X: 0, Y: 1, Blur: 0, Spread: 0, Color: s.RGBA(255, 255, 255, 0.74), Inset: true}},
+		Lift:    []ShadowLayer{{X: 0, Y: 0, Blur: 0, Spread: 1, Color: s.RGBA(0, 0, 0, 0.14), Inset: true}, {X: 0, Y: 12, Blur: 28, Spread: -10, Color: s.RGBA(0, 0, 0, 0.26), Inset: false}, {X: 0, Y: 2, Blur: 6, Spread: -2, Color: s.RGBA(0, 0, 0, 0.1), Inset: false}},
 	},
 }
 
 var darkPalette = Palette{
 	Dark:                true,
-	Canvas:              ui.RGBA(18, 18, 21, 1),
-	Raised:              ui.RGBA(28, 28, 33, 1),
-	Overlay:             ui.RGBA(38, 38, 44, 1),
-	Sunken:              ui.RGBA(23, 23, 27, 1),
-	FillHover:           ui.RGBA(255, 255, 255, 0.06),
-	FillActive:          ui.RGBA(255, 255, 255, 0.1),
-	FillHoverSolid:      ui.RGBA(42, 42, 46, 1),
-	FillActiveSolid:     ui.RGBA(51, 51, 55, 1),
-	FillSubtle:          ui.RGBA(255, 255, 255, 0.08),
-	Scrim:               ui.RGBA(0, 0, 0, 0.6),
-	TextPrimary:         ui.RGBA(245, 245, 247, 1),
-	TextSecondary:       ui.RGBA(174, 174, 178, 1),
-	TextTertiary:        ui.RGBA(134, 134, 139, 1),
-	TextDisabled:        ui.RGBA(72, 72, 74, 1),
-	TextOnAccent:        ui.RGBA(0, 0, 0, 1),
-	LineSubtle:          ui.RGBA(255, 255, 255, 0.09),
-	LineControl:         ui.RGBA(255, 255, 255, 0.14),
-	LineControlHover:    ui.RGBA(255, 255, 255, 0.24),
-	LineFocus:           ui.RGBA(255, 255, 255, 0.5),
-	Accent:              ui.RGBA(245, 245, 247, 1),
-	Danger:              ui.RGBA(255, 105, 97, 1),
-	DangerRing:          ui.RGBA(255, 105, 97, 0.18),
-	Success:             ui.RGBA(48, 209, 88, 1),
-	Warning:             ui.RGBA(255, 214, 10, 1),
-	FieldBg:             ui.RGBA(28, 28, 30, 1),
-	Ring:                ui.RGBA(255, 255, 255, 0.09),
-	CardLine:            ui.RGBA(255, 255, 255, 0.09),
-	BtnPrimary:          ui.RGBA(245, 245, 247, 1),
-	BtnPrimaryHover:     ui.RGBA(248, 248, 249, 1),
-	BtnPrimaryActive:    ui.RGBA(221, 221, 222, 1),
-	BtnOnPrimary:        ui.RGBA(0, 0, 0, 1),
-	BtnOutline:          ui.RGBA(255, 255, 255, 0.03),
-	BtnOutlineHover:     ui.RGBA(255, 255, 255, 0.07),
-	BtnOutlineActive:    ui.RGBA(255, 255, 255, 0.11),
-	BtnOutlineLine:      ui.RGBA(255, 255, 255, 0.13),
-	BtnOutlineLineHover: ui.RGBA(255, 255, 255, 0.22),
-	BtnSoft:             ui.RGBA(255, 255, 255, 0.08),
-	BtnSoftHover:        ui.RGBA(255, 255, 255, 0.12),
-	BtnSoftActive:       ui.RGBA(255, 255, 255, 0.16),
-	BtnGhostHover:       ui.RGBA(255, 255, 255, 0.08),
-	BtnGhostActive:      ui.RGBA(255, 255, 255, 0.12),
-	BtnDanger:           ui.RGBA(217, 45, 32, 1),
-	BtnDangerHover:      ui.RGBA(196, 41, 29, 1),
-	BtnDangerActive:     ui.RGBA(180, 35, 24, 1),
-	BtnDangerSoft:       ui.RGBA(255, 105, 97, 0.12),
-	BtnDangerSoftHover:  ui.RGBA(255, 105, 97, 0.18),
-	BtnDangerSoftActive: ui.RGBA(255, 105, 97, 0.24),
-	TooltipBg:           ui.RGBA(58, 58, 60, 1),
-	TooltipFg:           ui.RGBA(245, 245, 247, 1),
-	MenuBg:              ui.RGBA(38, 38, 44, 1),
-	SkeletonShine:       ui.RGBA(255, 255, 255, 0.07),
-	ScrollbarThumb:      ui.RGBA(255, 255, 255, 0.28),
-	ScrollbarThumbHover: ui.RGBA(255, 255, 255, 0.48),
-	FlowDot:             ui.RGBA(255, 255, 255, 0.1),
-	TableSelectionRing:  ui.RGBA(245, 245, 247, 0.45),
-	TableRangeLine:      ui.RGBA(245, 245, 247, 0.52),
-	TableGuideLine:      ui.RGBA(245, 245, 247, 0.48),
-	TableTreeLine:       ui.RGBA(245, 245, 247, 0.12),
+	Canvas:              s.RGBA(18, 18, 21, 1),
+	Raised:              s.RGBA(28, 28, 33, 1),
+	Overlay:             s.RGBA(38, 38, 44, 1),
+	Sunken:              s.RGBA(23, 23, 27, 1),
+	FillHover:           s.RGBA(255, 255, 255, 0.06),
+	FillActive:          s.RGBA(255, 255, 255, 0.1),
+	FillHoverSolid:      s.RGBA(42, 42, 46, 1),
+	FillActiveSolid:     s.RGBA(51, 51, 55, 1),
+	FillSubtle:          s.RGBA(255, 255, 255, 0.08),
+	Scrim:               s.RGBA(0, 0, 0, 0.6),
+	TextPrimary:         s.RGBA(245, 245, 247, 1),
+	TextSecondary:       s.RGBA(174, 174, 178, 1),
+	TextTertiary:        s.RGBA(134, 134, 139, 1),
+	TextDisabled:        s.RGBA(72, 72, 74, 1),
+	TextOnAccent:        s.RGBA(0, 0, 0, 1),
+	LineSubtle:          s.RGBA(255, 255, 255, 0.09),
+	LineControl:         s.RGBA(255, 255, 255, 0.14),
+	LineControlHover:    s.RGBA(255, 255, 255, 0.24),
+	LineFocus:           s.RGBA(255, 255, 255, 0.5),
+	Accent:              s.RGBA(245, 245, 247, 1),
+	Danger:              s.RGBA(255, 105, 97, 1),
+	DangerRing:          s.RGBA(255, 105, 97, 0.18),
+	Success:             s.RGBA(48, 209, 88, 1),
+	Warning:             s.RGBA(255, 214, 10, 1),
+	FieldBg:             s.RGBA(28, 28, 30, 1),
+	Ring:                s.RGBA(255, 255, 255, 0.09),
+	CardLine:            s.RGBA(255, 255, 255, 0.09),
+	BtnPrimary:          s.RGBA(245, 245, 247, 1),
+	BtnPrimaryHover:     s.RGBA(248, 248, 249, 1),
+	BtnPrimaryActive:    s.RGBA(221, 221, 222, 1),
+	BtnOnPrimary:        s.RGBA(0, 0, 0, 1),
+	BtnOutline:          s.RGBA(255, 255, 255, 0.03),
+	BtnOutlineHover:     s.RGBA(255, 255, 255, 0.07),
+	BtnOutlineActive:    s.RGBA(255, 255, 255, 0.11),
+	BtnOutlineLine:      s.RGBA(255, 255, 255, 0.13),
+	BtnOutlineLineHover: s.RGBA(255, 255, 255, 0.22),
+	BtnSoft:             s.RGBA(255, 255, 255, 0.08),
+	BtnSoftHover:        s.RGBA(255, 255, 255, 0.12),
+	BtnSoftActive:       s.RGBA(255, 255, 255, 0.16),
+	BtnGhostHover:       s.RGBA(255, 255, 255, 0.08),
+	BtnGhostActive:      s.RGBA(255, 255, 255, 0.12),
+	BtnDanger:           s.RGBA(217, 45, 32, 1),
+	BtnDangerHover:      s.RGBA(196, 41, 29, 1),
+	BtnDangerActive:     s.RGBA(180, 35, 24, 1),
+	BtnDangerSoft:       s.RGBA(255, 105, 97, 0.12),
+	BtnDangerSoftHover:  s.RGBA(255, 105, 97, 0.18),
+	BtnDangerSoftActive: s.RGBA(255, 105, 97, 0.24),
+	TooltipBg:           s.RGBA(58, 58, 60, 1),
+	TooltipFg:           s.RGBA(245, 245, 247, 1),
+	MenuBg:              s.RGBA(38, 38, 44, 1),
+	SkeletonShine:       s.RGBA(255, 255, 255, 0.07),
+	ScrollbarThumb:      s.RGBA(255, 255, 255, 0.28),
+	ScrollbarThumbHover: s.RGBA(255, 255, 255, 0.48),
+	FlowDot:             s.RGBA(255, 255, 255, 0.1),
+	TableSelectionRing:  s.RGBA(245, 245, 247, 0.45),
+	TableRangeLine:      s.RGBA(245, 245, 247, 0.52),
+	TableGuideLine:      s.RGBA(245, 245, 247, 0.48),
+	TableTreeLine:       s.RGBA(245, 245, 247, 0.12),
 	Avatar: AvatarPalette{
-		Bg:     ui.RGBA(167, 167, 170, 1),
-		Ink:    ui.RGBA(66, 66, 69, 1),
-		Face:   ui.RGBA(225, 225, 225, 1),
-		Black:  ui.RGBA(57, 52, 50, 1),
-		Brown:  ui.RGBA(82, 63, 50, 1),
-		Gray:   ui.RGBA(181, 178, 174, 1),
-		Blue:   ui.RGBA(179, 187, 196, 1),
-		Green:  ui.RGBA(185, 192, 180, 1),
-		Pink:   ui.RGBA(198, 186, 183, 1),
-		Violet: ui.RGBA(192, 188, 201, 1),
-		Beard:  ui.RGBA(134, 127, 122, 1),
+		Bg:     s.RGBA(167, 167, 170, 1),
+		Ink:    s.RGBA(66, 66, 69, 1),
+		Face:   s.RGBA(225, 225, 225, 1),
+		Black:  s.RGBA(57, 52, 50, 1),
+		Brown:  s.RGBA(82, 63, 50, 1),
+		Gray:   s.RGBA(181, 178, 174, 1),
+		Blue:   s.RGBA(179, 187, 196, 1),
+		Green:  s.RGBA(185, 192, 180, 1),
+		Pink:   s.RGBA(198, 186, 183, 1),
+		Violet: s.RGBA(192, 188, 201, 1),
+		Beard:  s.RGBA(134, 127, 122, 1),
 	},
 	Shadow: Shadows{
 		Card:    nil,
-		E1:      []ShadowLayer{{X: 0, Y: 8, Blur: 24, Spread: 0, Color: ui.RGBA(0, 0, 0, 0.5), Inset: false}, {X: 0, Y: 0, Blur: 0, Spread: 1, Color: ui.RGBA(255, 255, 255, 0.09), Inset: true}},
-		E2:      []ShadowLayer{{X: 0, Y: 24, Blur: 64, Spread: 0, Color: ui.RGBA(0, 0, 0, 0.7), Inset: false}, {X: 0, Y: 0, Blur: 0, Spread: 1, Color: ui.RGBA(255, 255, 255, 0.1), Inset: true}},
-		Tooltip: []ShadowLayer{{X: 0, Y: 4, Blur: 14, Spread: 0, Color: ui.RGBA(0, 0, 0, 0.5), Inset: false}, {X: 0, Y: 0, Blur: 0, Spread: 1, Color: ui.RGBA(255, 255, 255, 0.08), Inset: true}},
-		Menu:    []ShadowLayer{{X: 0, Y: 18, Blur: 34, Spread: 0, Color: ui.RGBA(0, 0, 0, 0.42), Inset: false}, {X: 0, Y: 2, Blur: 4, Spread: 0, Color: ui.RGBA(0, 0, 0, 0.2), Inset: false}, {X: 0, Y: 0, Blur: 0, Spread: 1, Color: ui.RGBA(255, 255, 255, 0.09), Inset: true}, {X: 0, Y: 1, Blur: 0, Spread: 0, Color: ui.RGBA(255, 255, 255, 0.06), Inset: true}},
-		Lift:    []ShadowLayer{{X: 0, Y: 0, Blur: 0, Spread: 1, Color: ui.RGBA(255, 255, 255, 0.14), Inset: true}, {X: 0, Y: 12, Blur: 28, Spread: -10, Color: ui.RGBA(0, 0, 0, 0.26), Inset: false}, {X: 0, Y: 2, Blur: 6, Spread: -2, Color: ui.RGBA(0, 0, 0, 0.1), Inset: false}},
+		E1:      []ShadowLayer{{X: 0, Y: 8, Blur: 24, Spread: 0, Color: s.RGBA(0, 0, 0, 0.5), Inset: false}, {X: 0, Y: 0, Blur: 0, Spread: 1, Color: s.RGBA(255, 255, 255, 0.09), Inset: true}},
+		E2:      []ShadowLayer{{X: 0, Y: 24, Blur: 64, Spread: 0, Color: s.RGBA(0, 0, 0, 0.7), Inset: false}, {X: 0, Y: 0, Blur: 0, Spread: 1, Color: s.RGBA(255, 255, 255, 0.1), Inset: true}},
+		Tooltip: []ShadowLayer{{X: 0, Y: 4, Blur: 14, Spread: 0, Color: s.RGBA(0, 0, 0, 0.5), Inset: false}, {X: 0, Y: 0, Blur: 0, Spread: 1, Color: s.RGBA(255, 255, 255, 0.08), Inset: true}},
+		Menu:    []ShadowLayer{{X: 0, Y: 18, Blur: 34, Spread: 0, Color: s.RGBA(0, 0, 0, 0.42), Inset: false}, {X: 0, Y: 2, Blur: 4, Spread: 0, Color: s.RGBA(0, 0, 0, 0.2), Inset: false}, {X: 0, Y: 0, Blur: 0, Spread: 1, Color: s.RGBA(255, 255, 255, 0.09), Inset: true}, {X: 0, Y: 1, Blur: 0, Spread: 0, Color: s.RGBA(255, 255, 255, 0.06), Inset: true}},
+		Lift:    []ShadowLayer{{X: 0, Y: 0, Blur: 0, Spread: 1, Color: s.RGBA(255, 255, 255, 0.14), Inset: true}, {X: 0, Y: 12, Blur: 28, Spread: -10, Color: s.RGBA(0, 0, 0, 0.26), Inset: false}, {X: 0, Y: 2, Blur: 6, Spread: -2, Color: s.RGBA(0, 0, 0, 0.1), Inset: false}},
 	},
 }
 

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -38,13 +39,17 @@ func SVG(d Def) *ui.SVG {
 }
 
 // View 绘制一个单色线性图标；size<=0 默认 16；不传 color 时自动继承上下文文字颜色。
-func View(c *ui.Context, d Def, size float32, color ...ui.Color) ui.Element {
+func View(d Def, size float32, color ...style.Color) ui.Element {
 	if size <= 0 {
 		size = 16
 	}
-	el := ui.Icon(c, SVG(d)).Size(size, size).Shrink(0)
-	if len(color) > 0 && color[0].A > 0 {
-		el = el.TextColor(color[0])
+	attrs := []style.Attr{
+		style.Width(size),
+		style.Height(size),
+		style.NoShrink(true),
 	}
-	return el
+	if len(color) > 0 && color[0].A > 0 {
+		attrs = append(attrs, style.TextColor(color[0]))
+	}
+	return ui.Icon(SVG(d)).Style(attrs...)
 }

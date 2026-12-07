@@ -80,7 +80,7 @@ go 1.27.4
 tool github.com/egoist/mygo/cmd/mygo
 
 require (
-	github.com/egoist/mygo v0.10.0
+	github.com/egoist/mygo v1.0.0-beta.4
 	github.com/kittors/satin-mygo v0.1.0
 )
 `, strings.ToLower(name)),
@@ -90,6 +90,7 @@ import (
 	"log"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/kittors/satin-mygo/avatars"
 	"github.com/kittors/satin-mygo/icons"
@@ -98,49 +99,64 @@ import (
 )
 
 type appState struct {
-	dark  bool
-	query string
-	count int
+	dark  *ui.Signal[bool]
+	query *ui.Signal[string]
+	count *ui.Signal[float64]
 }
 
-func (a *appState) view(c *ui.Context) {
-	mode := theme.ModeSystem
-	if a.dark {
-		mode = theme.ModeDark
+func newAppState() *appState {
+	return &appState{
+		dark:  ui.NewSignal(false),
+		query: ui.NewSignal(""),
+		count: ui.NewSignal(0.0),
 	}
-	tok := theme.Apply(c, theme.Config{Mode: mode})
-	ui.Column(c).Fill().Background(tok.Canvas).Padding(tok.Space.PadPage).Gap(tok.Space.GapGroup).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
-				avatars.View(c, avatars.Options{Seed: "林知远", Size: 32})
-				satin.H2(c, "工作台")
+}
+
+func (a *appState) view() {
+	theme.Bind(func() theme.Config {
+		mode := theme.ModeSystem
+		if a.dark.Get() {
+			mode = theme.ModeDark
+		}
+		return theme.Config{Mode: mode}
+	})
+	ui.Column().Style(
+		s.Width(s.Fill), s.Height(s.Fill),
+		theme.Style(func(tok *theme.Tokens) s.Attr {
+			return s.Of(s.Background(tok.Canvas), s.Padding(tok.Space.PadPage), s.Gap(tok.Space.GapGroup))
+		}),
+	).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(10)).Children(func() {
+				avatars.View(avatars.Options{Seed: "林知远", Size: 32})
+				satin.H2("工作台")
 			})
-			satin.Switch(c, &a.dark, "深色模式")
+			satin.Switch(a.dark, "深色模式")
 		})
-		satin.Card(c, satin.CardOptions{Title: "快速开始"}, func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
-				ui.Box(c).Width(240).Children(func() {
-					satin.SearchInput(c, &a.query, "搜索项目")
+		satin.Card(satin.CardOptions{Title: "快速开始"}, func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(12)).Children(func() {
+				ui.Box().Style(s.Width(240)).Children(func() {
+					satin.SearchInput(a.query, "搜索项目")
 				})
-				satin.Button(c, "新建条目", satin.ButtonOptions{
+				satin.Button("新建条目", satin.ButtonOptions{
 					Variant: satin.ButtonPrimary,
 					Icon:    icons.Plus,
-					OnClick: func() { a.count++ },
+					OnClick: func() { a.count.Set(a.count.Peek() + 1) },
 				})
-				satin.NumFlow(c, "cnt", float64(a.count), "%.0f", 20)
+				satin.NumFlow("cnt", a.count, "%.0f", 20)
 			})
 		})
 	})
 }
 
 func main() {
-	s := &appState{}
+	app := newAppState()
 	mygo.App.WhenReady(func() {
 		mygo.NewWindow(mygo.WindowOptions{
 			Title:   "Satin MyGo App",
 			Width:   1120,
 			Height:  720,
-			Content: ui.View(s.view),
+			Content: ui.View(app.view),
 		})
 	})
 	if err := mygo.App.Run(); err != nil {
@@ -157,8 +173,8 @@ import (
 )
 
 func TestAppRendersLightAndDark(t *testing.T) {
-	s := &appState{}
-	tt := ui.NewTester(s.view, 960, 600)
+	app := newAppState()
+	tt := ui.NewTester(app.view, 960, 600)
 	tt.Frame()
 	if !tt.HasText("工作台") {
 		t.Fatalf("未渲染标题「工作台」")
@@ -167,8 +183,8 @@ func TestAppRendersLightAndDark(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if s.count != 1 {
-		t.Fatalf("点击计数应为 1，实际 %d", s.count)
+	if app.count.Peek() != 1 {
+		t.Fatalf("点击计数应为 1，实际 %v", app.count.Peek())
 	}
 	tt.SetDark(true)
 	tt.Frame()

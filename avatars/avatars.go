@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/kittors/satin-mygo/theme"
 )
@@ -36,7 +37,7 @@ func PresetID(seed string) string {
 	return presets[h%uint32(len(presets))].ID
 }
 
-func colorHex(c ui.Color) string {
+func colorHex(c s.Color) string {
 	return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B)
 }
 
@@ -174,8 +175,8 @@ func SVG(id string, size float32, ap theme.AvatarPalette) *ui.SVG {
 	if v, ok := svgCache.Load(k); ok {
 		return v.(*ui.SVG)
 	}
-	s := ui.MustParseSVG([]byte(Document(id, size, ap)))
-	actual, _ := svgCache.LoadOrStore(k, s)
+	sv := ui.MustParseSVG([]byte(Document(id, size, ap)))
+	actual, _ := svgCache.LoadOrStore(k, sv)
 	return actual.(*ui.SVG)
 }
 
@@ -201,8 +202,7 @@ type Options struct {
 }
 
 // View 绘制一个 Satin 圆形头像。
-func View(c *ui.Context, opts Options) ui.Element {
-	tok := theme.Of(c)
+func View(opts Options) ui.Element {
 	sz := opts.Size
 	if sz <= 0 {
 		sz = 32
@@ -212,17 +212,29 @@ func View(c *ui.Context, opts Options) ui.Element {
 		id = PresetID(opts.Seed)
 	}
 
-	wrap := ui.Box(c).Size(sz, sz).Shrink(0).Radius(sz / 2).Background(tok.Avatar.Bg)
+	wrap := ui.Box().Style(
+		s.Width(sz), s.Height(sz), s.NoShrink(true), s.Radius(sz/2),
+		theme.Style(func(tok *theme.Tokens) s.Attr {
+			return s.Background(tok.Avatar.Bg)
+		}),
+	)
 	if opts.Label != "" {
 		wrap = wrap.Label(opts.Label)
 	}
 	wrap.Children(func() {
-		clip := ui.Box(c).Fill().Radius(sz / 2).Clip().Border(1, tok.Ring)
+		clip := ui.Box().Style(
+			s.Width(s.Fill), s.Height(s.Fill), s.Radius(sz/2), s.Overflow(s.Clip), s.BorderWidth(1),
+			theme.Style(func(tok *theme.Tokens) s.Attr {
+				return s.BorderColor(tok.Ring)
+			}),
+		)
 		clip.Children(func() {
 			if opts.Photo != nil {
-				ui.Image(c, opts.Photo).Fill().Fit(ui.Cover)
+				ui.Image(opts.Photo).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill))
 			} else {
-				ui.Image(c, SVG(id, sz, tok.Avatar)).Fill()
+				ui.Image(func() ui.ImageSource {
+					return SVG(id, sz, theme.Of().Avatar)
+				}).Style(s.Width(s.Fill), s.Height(s.Fill))
 			}
 		})
 		if opts.Status != StatusNone {
@@ -230,31 +242,33 @@ func View(c *ui.Context, opts Options) ui.Element {
 			if dotSize > 11 {
 				dotSize = 11
 			}
-			var dotColor ui.Color
-			switch opts.Status {
-			case StatusOnline:
-				dotColor = tok.Success
-			case StatusBusy:
-				dotColor = tok.Danger
-			case StatusAway:
-				dotColor = tok.Warning
-			default:
-				dotColor = tok.TextTertiary
-			}
-			ui.Box(c).
-				Size(dotSize, dotSize).
-				Radius(dotSize/2).
-				Background(dotColor).
-				Border(1.5, tok.Raised).
-				Absolute().Right(0).Bottom(0)
+			status := opts.Status
+			ui.Box().Style(
+				s.Width(dotSize), s.Height(dotSize),
+				s.Radius(dotSize/2), s.BorderWidth(1.5),
+				s.Position(s.Absolute), s.Right(0), s.Bottom(0),
+				theme.Style(func(tok *theme.Tokens) s.Attr {
+					var dotColor s.Color
+					switch status {
+					case StatusOnline:
+						dotColor = tok.Success
+					case StatusBusy:
+						dotColor = tok.Danger
+					case StatusAway:
+						dotColor = tok.Warning
+					default:
+						dotColor = tok.TextTertiary
+					}
+					return s.Of(s.Background(dotColor), s.BorderColor(tok.Raised))
+				}),
+			)
 		}
 	})
 	return wrap
 }
 
 // Group 绘制叠放头像组（超限自动显示 +N 计数圆标）。
-func Group(c *ui.Context, items []Options, size float32, maxShow int) ui.Element {
-	tok := theme.Of(c)
+func Group(items []Options, size float32, maxShow int) ui.Element {
 	if size <= 0 {
 		size = 28
 	}
@@ -268,29 +282,36 @@ func Group(c *ui.Context, items []Options, size float32, maxShow int) ui.Element
 		shown = items[:maxShow]
 		extra = len(items) - maxShow
 	}
-	row := ui.Row(c).AlignItems(ui.Center).Shrink(0)
+	row := ui.Row().Style(s.Align(s.Center), s.NoShrink(true))
 	row.Children(func() {
 		for i, it := range shown {
 			it.Size = size
-			slot := ui.Box(c).Size(size+2, size+2).Radius((size+2)/2).Background(tok.Raised).Center().Shrink(0)
-			if i > 0 {
-				slot = slot.MarginStart(overlap)
+			slotAttrs := []s.Attr{
+				s.Width(size + 2), s.Height(size + 2),
+				s.Radius((size + 2) / 2), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+				theme.Style(func(tok *theme.Tokens) s.Attr { return s.Background(tok.Raised) }),
 			}
-			slot.Children(func() {
-				View(c, it)
+			if i > 0 {
+				slotAttrs = append(slotAttrs, s.MarginStart(overlap))
+			}
+			ui.Box().Style(slotAttrs...).Children(func() {
+				View(it)
 			})
 		}
 		if extra > 0 {
-			badge := ui.Box(c).
-				Size(size+2, size+2).
-				Radius((size+2)/2).
-				Background(tok.Sunken).
-				Border(1.5, tok.Raised).
-				Center().
-				Shrink(0).
-				MarginStart(overlap)
+			badge := ui.Box().Style(
+				s.Width(size+2), s.Height(size+2),
+				s.Radius((size+2)/2), s.BorderWidth(1.5),
+				s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.MarginStart(overlap),
+				theme.Style(func(tok *theme.Tokens) s.Attr {
+					return s.Of(s.Background(tok.Sunken), s.BorderColor(tok.Raised))
+				}),
+			)
 			badge.Children(func() {
-				ui.Textf(c, "+%d", extra).FontSize(max(10, size*0.38)).TextColor(tok.TextSecondary).SingleLine()
+				ui.Textf("+%d", extra).Style(
+					s.FontSize(max(10, size*0.38)), s.SingleLine(true),
+					theme.Style(func(tok *theme.Tokens) s.Attr { return s.TextColor(tok.TextSecondary) }),
+				)
 			})
 		}
 	})
