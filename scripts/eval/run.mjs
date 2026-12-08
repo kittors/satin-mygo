@@ -74,8 +74,10 @@ function prepare(model, cond, task) {
 
 go 1.27.4
 
+tool github.com/egoist/mygo/cmd/mygo
+
 require (
-	github.com/egoist/mygo v0.10.0${withSatin ? "\n\tgithub.com/kittors/satin-mygo v0.0.0" : ""}
+	github.com/egoist/mygo v1.0.0-beta.4${withSatin ? "\n\tgithub.com/kittors/satin-mygo v0.2.1" : ""}
 	github.com/cloudflare/circl v1.6.3 // indirect
 	github.com/ebitengine/purego v0.11.1 // indirect
 	github.com/go-text/typesetting v0.3.5 // indirect
@@ -90,20 +92,23 @@ ${withSatin ? `\nreplace github.com/kittors/satin-mygo => ${ROOT}\n` : ""}`;
   fs.writeFileSync(path.join(dir, "go.mod"), goMod);
   fs.writeFileSync(path.join(dir, "go.sum"), GO_SUM);
 
-  // 提供固定签名入口：调用方只修改 page.go 中的 PageView(c *ui.Context)
+  // 提供固定签名入口：调用方只修改 page.go 中的 View()（MyGo 1.0 无参 Retained Mode 视图函数）
   fs.writeFileSync(path.join(dir, "page.go"), `package evalapp
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
-// NewState 返回页面持久化状态（在每帧之间复用）。
+// State 持有页面响应式信号状态（在视图生命周期内持久化）。
 type State struct{}
 
 func NewState() *State { return &State{} }
 
-// View 绘制完整 1280x800 原生桌面页面。
-func (s *State) View(c *ui.Context) {
-	ui.Column(c).Fill().Center().Children(func() {
-		ui.Text(c, "在这里实现页面")
+// View 构建完整 1280x800 原生桌面页面（MyGo 1.0 Retained Mode）。
+func (st *State) View() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Text("在这里实现页面")
 	})
 }
 `);
@@ -153,11 +158,11 @@ func writeImg(t *testing.T, name string, img image.Image) {
 }
 `);
 
-  let agents = `# 项目说明\n\n这是一个 Go + MyGo (github.com/egoist/mygo v0.10.0) 纯原生桌面界面包（package evalapp，零 WebView、零 CGO）。\n请直接修改 \`page.go\`（保留 \`type State struct\`、\`func NewState() *State\`、\`func (s *State) View(c *ui.Context)\` 签名不变；不要修改 \`render_test.go\` 与 \`go.mod\`）。\n不能联网，依赖已配好；完成后请确认 \`CGO_ENABLED=0 GOCACHE=./.gocache go test -p 1 ./...\` 编译并通过。\n注意 MyGo v0.10.0 API：文字颜色用 \`.TextColor(c)\`，排列对齐用 \`.AlignItems(ui.Center)\`，图标与图像适应模式用 \`.Fit(ui.Cover)\`。\n`;
+  let agents = `# 项目说明\n\n这是一个 Go + MyGo (github.com/egoist/mygo v1.0.0-beta.4 Retained Mode + Signals + style) 纯原生桌面界面包（package evalapp，零 WebView、零 CGO）。\n请直接修改 \`page.go\`（保留 \`type State struct\`、\`func NewState() *State\`、\`func (st *State) View()\` 签名不变；不要修改 \`render_test.go\` 与 \`go.mod\`）。\n不能联网，依赖已配好；完成后请确认 \`GOWORK=off CGO_ENABLED=0 GOCACHE=./.gocache go tool mygo vet .\` 与 \`GOWORK=off CGO_ENABLED=0 GOCACHE=./.gocache go test -trimpath=false -count=1 ./...\` 编译并通过。\n注意 MyGo 1.0 API：样式统一经 \`.Style(...)\` 传入（如 \`s.TextColor(...)\`、\`s.Align(s.Center)\`、\`s.Width(s.Fill)\`），可变状态放入 \`*ui.Signal[T]\`。\n`;
   if (withSatin) {
     fs.mkdirSync(path.join(dir, ".agents/skills/satin-mygo"), { recursive: true });
     fs.writeFileSync(path.join(dir, ".agents/skills/satin-mygo/SKILL.md"), SKILL_MD);
-    agents += `\n## 必须遵守 Satin MyGo 规范\n\n本地已安装 \`github.com/kittors/satin-mygo\`（包：\`theme\`、\`motion\`、\`icons\`、\`avatars\`、\`satin\`、\`table\`、\`markdown\`、\`chat\`）。请先阅读 \`.agents/skills/satin-mygo/SKILL.md\` 并严格使用 Satin 组件与 \`theme.Apply(c)\`，写完后可运行 \`CGO_ENABLED=0 GOCACHE=./.gocache go run ${ROOT}/cmd/satin-check page.go\` 自检至 0 error。\n`;
+    agents += `\n## 必须遵守 Satin MyGo 规范\n\n本地已安装 \`github.com/kittors/satin-mygo\`（包：\`theme\`、\`motion\`、\`icons\`、\`avatars\`、\`satin\`、\`table\`、\`markdown\`、\`chat\`）。请先阅读 \`.agents/skills/satin-mygo/SKILL.md\` 并严格使用 Satin 组件与 \`theme.Apply()\`，写完后可运行 \`GOWORK=off CGO_ENABLED=0 GOCACHE=./.gocache go run ${ROOT}/cmd/satin-check page.go\` 自检至 0 error。\n`;
   }
   fs.writeFileSync(path.join(dir, "AGENTS.md"), agents);
   return { dir, skip: false };
@@ -177,12 +182,12 @@ function runOne(model, cond, task) {
       "-c", `skills.config=${NO_USER_SKILLS}`,
       "-c", 'model_reasoning_effort="medium"',
       "--skip-git-repo-check",
-      `${task.prompt}\n\n请只修改当前目录里的 page.go 实现该界面，保持 State / NewState / View 签名不变，最后用 CGO_ENABLED=0 GOCACHE=./.gocache go test -p 1 ./... 确认编译并通过。`,
+      `${task.prompt}\n\n请只修改当前目录里的 page.go 实现该界面，保持 State / NewState / View 签名不变，最后用 GOWORK=off CGO_ENABLED=0 GOCACHE=./.gocache go test -trimpath=false -count=1 ./... 确认编译并通过。`,
     ];
 
     const child = spawn("codex", args, {
       stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, GOCACHE: path.join(dir, ".gocache"), CGO_ENABLED: "0" },
+      env: { ...process.env, GOWORK: "off", GOCACHE: path.join(dir, ".gocache"), CGO_ENABLED: "0" },
     });
     let log = "";
     child.stdout.on("data", (d) => (log += d.toString()));
@@ -202,9 +207,9 @@ function runOne(model, cond, task) {
       const implemented = !pageSrc.includes("在这里实现页面") && pageSrc.split("\n").length > 25;
 
       // 评测后统一执行编译/渲染截图 + satin-check
-      const testRes = spawnSync("go", ["test", "-p", "1", "-count=1", "./..."], {
+      const testRes = spawnSync("go", ["test", "-trimpath=false", "-count=1", "./..."], {
         cwd: dir,
-        env: { ...process.env, CGO_ENABLED: "0", GOCACHE: path.join(dir, ".gocache") },
+        env: { ...process.env, GOWORK: "off", CGO_ENABLED: "0", GOCACHE: path.join(dir, ".gocache") },
         encoding: "utf8",
         timeout: 60000,
       });

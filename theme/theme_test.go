@@ -107,3 +107,56 @@ func TestScopedThemeWithAndSystemSwitch(t *testing.T) {
 		t.Fatalf("发现未追踪读取: %v", u)
 	}
 }
+
+func TestBindReactiveThemeSwitchNoLoopOrLeak(t *testing.T) {
+	dark := ui.NewSignal(false)
+	density := ui.NewSignal(theme.DensityDefault)
+	var gotDark bool
+	var gotDensity theme.Density
+
+	tt := ui.NewTester(func() {
+		theme.Bind(func() theme.Config {
+			mode := theme.ModeSystem
+			if dark.Get() {
+				mode = theme.ModeDark
+			}
+			return theme.Config{Mode: mode, Density: density.Get()}
+		})
+		ui.Box().Style(theme.Style(func(tok *theme.Tokens) s.Attr {
+			gotDark = tok.Dark
+			gotDensity = tok.Density
+			return s.Background(tok.Canvas)
+		}))
+	}, 400, 300)
+
+	tt.Frame()
+	if gotDark || gotDensity != theme.DensityDefault {
+		t.Fatalf("初始绑定状态异常: dark=%v density=%v", gotDark, gotDensity)
+	}
+	dark.Set(true)
+	tt.Frame()
+	if !gotDark {
+		t.Fatalf("切换信号为深色后主题未更新")
+	}
+	density.Set(theme.DensityCompact)
+	tt.Frame()
+	if gotDensity != theme.DensityCompact {
+		t.Fatalf("切换密度信号后主题未更新: %v", gotDensity)
+	}
+	dark.Set(false)
+	tt.Frame()
+	tt.SetDark(true)
+	tt.Frame()
+	if !gotDark {
+		t.Fatalf("切回 ModeSystem 后应跟随系统深色")
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Fatalf("Bind 不应产生未追踪读取: %v", u)
+	}
+	if se := tt.StaticEffects(); len(se) > 0 {
+		t.Fatalf("Bind 不应产生静态无依赖 Effect: %v", se)
+	}
+	if ow := tt.OwnedWrites(); len(ow) > 0 {
+		t.Fatalf("Bind 不应产生非法写信号: %v", ow)
+	}
+}

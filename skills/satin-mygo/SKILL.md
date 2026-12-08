@@ -9,7 +9,7 @@ description: 使用 Satin MyGo 原生 UI 规范库开发零 WebView、零 CGO、
 
 ## 1. 硬性铁律（`satin-check` 静态阻断）
 
-1. **首行必套令牌**：每个窗口根视图第一行调用 `theme.Apply()`（静态/跟随系统）或 `theme.Bind(func() theme.Config { ... })`（响应式跟随信号切换浅深/密度/圆角）；**严禁在业务代码里写死 `s.Hex` / `s.RGB` / `s.RGBA`（或 `ui.Hex` / `ui.RGB` / `ui.RGBA`）**，全部通过 `theme.Style(func(tok *theme.Tokens) s.Attr { ... })` 或 `theme.Of()` 读取令牌，天然兼容浅色与深色两套主题。
+1. **首行必套令牌**：每个窗口根视图第一行调用 `theme.Apply()`（静态/跟随系统）或 `theme.Bind(func() theme.Config { ... })`（响应式跟随信号切换浅深/密度/圆角）；**严禁在业务代码里写死 `s.Hex` / `s.RGB` / `s.RGBA`**，全部通过 `theme.Style(func(tok *theme.Tokens) s.Attr { ... })` 或 `theme.Of()` 读取令牌，天然兼容浅色与深色两套主题。
 2. **禁止裸调 MyGo 预制外观控件**：严禁裸用 `ui.Button`、`ui.PrimaryButton`、`ui.Checkbox`、`ui.Switch`、`ui.Radio`、`ui.TextInput`、`ui.Select`、`ui.Segmented`、`ui.Tabs`、`ui.Card`、`ui.Dialog`、`ui.AlertDialog`、`ui.Table` 绕过 Satin 组件！全部使用 `satin.*` 与 `table.*`。
 3. **严禁文字头像**：**严禁调用 `ui.Avatar(...)` 或手画带首字母的圆圈**！有图传 `avatars.Options{Photo: bmp}`，无图一律用 `avatars.View(avatars.Options{Seed: 姓名, Size: 24~44})`（C 方向 12 张圆润头肩像，≤24px 自动简化，深色压暗不反色）。
 4. **颜色只表达状态，严禁花哨彩块**：
@@ -121,5 +121,5 @@ chat.View(chatSt, msgsSig, chat.Options{Title: "分镜助手", ContextLabel: "�
 ```sh
 GOWORK=off CGO_ENABLED=0 go run github.com/kittors/satin-mygo/cmd/satin-check .
 GOWORK=off CGO_ENABLED=0 go tool mygo vet .
-GOWORK=off SATIN_SNAPSHOT=/tmp/snap CGO_ENABLED=0 go test -count=1 ./...
+GOWORK=off SATIN_SNAPSHOT=/tmp/snap CGO_ENABLED=0 go test -trimpath=false -count=1 ./...
 ```

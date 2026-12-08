@@ -232,8 +232,9 @@ func View(opts Options) ui.Element {
 			if opts.Photo != nil {
 				ui.Image(opts.Photo).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill))
 			} else {
+				readTok := theme.Reader()
 				ui.Image(func() ui.ImageSource {
-					return SVG(id, sz, theme.Of().Avatar)
+					return SVG(id, sz, readTok().Avatar)
 				}).Style(s.Width(s.Fill), s.Height(s.Fill))
 			}
 		})

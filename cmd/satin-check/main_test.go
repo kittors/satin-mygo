@@ -88,3 +88,26 @@ func view() {
 		t.Errorf("干净规范代码不应报错或警告，实际: %+v", findings)
 	}
 }
+
+func TestSatinCheckRejectsLegacyMyGo0x(t *testing.T) {
+	legacy := []byte(`package demo
+import "github.com/egoist/mygo/ui"
+func view(c *ui.Context) {
+	ui.Column().AlignItems(ui.Center)
+	_ = ui.Hex("#111111")
+}
+`)
+	findings, err := CheckSource("legacy.go", legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacyHits := 0
+	for _, f := range findings {
+		if f.Rule == "no-legacy-mygo-0x" && f.Severity == "error" {
+			legacyHits++
+		}
+	}
+	if legacyHits != 3 {
+		t.Fatalf("应检出 3 处 MyGo 0.x 废弃 API 违规，实际 %d: %+v", legacyHits, findings)
+	}
+}

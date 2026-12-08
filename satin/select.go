@@ -396,8 +396,9 @@ func ColorPicker(col *ui.Signal[s.Color], open *ui.Signal[bool]) ui.Element {
 				return s.Of(s.Background(curColor(tok)), s.BorderColor(tok.Ring))
 			}),
 		)
+		readTok := theme.Reader()
 		ui.Text(func() string {
-			c := curColor(theme.Of())
+			c := curColor(readTok())
 			return fmt.Sprintf("#%02X%02X%02X", c.R, c.G, c.B)
 		}).Style(
 			s.SingleLine(true),

@@ -247,9 +247,8 @@ func CheckSource(filename string, src []byte) ([]Finding, error) {
 				for _, fld := range x.Type.Params.List {
 					if star, ok := fld.Type.(*ast.StarExpr); ok {
 						if sel, ok := star.X.(*ast.SelectorExpr); ok && sel.Sel.Name == "Context" {
-							hasViewFn = true
-							if firstViewPos == token.NoPos {
-								firstViewPos = x.Pos()
+							if pkgIdent, ok := sel.X.(*ast.Ident); ok && uiPkgs[pkgIdent.Name] {
+								add(fld.Pos(), "no-legacy-mygo-0x", "ideal", "error", "检测到已淘汰的 MyGo 0.x 视图签名 *ui.Context，请升级为 MyGo 1.0 无参视图函数 func() 并通过 ui.Current() / Signal 驱动状态")
 							}
 						}
 					}
@@ -275,7 +274,7 @@ func CheckSource(filename string, src []byte) ([]Finding, error) {
 						firstViewPos = x.Pos()
 					}
 				}
-				if isTheme && (name == "Apply" || name == "Bind" || name == "Of" || name == "With" || name == "Style" || name == "Color" || name == "OfPainter") {
+				if isTheme && (name == "Apply" || name == "Bind" || name == "Of" || name == "Reader" || name == "With" || name == "Style" || name == "Color" || name == "OfPainter") {
 					hasThemeUse = true
 				}
 				if isSatin {
@@ -287,16 +286,23 @@ func CheckSource(filename string, src []byte) ([]Finding, error) {
 						firstMaxWidthPos = x.Pos()
 					}
 				}
-				if name == "Center" || (name == "AlignItems" && len(x.Args) == 1) || (name == "Align" && len(x.Args) == 1) {
+				if name == "AlignItems" {
+					add(x.Pos(), "no-legacy-mygo-0x", "ideal", "error", "检测到已淘汰的 MyGo 0.x 方法 AlignItems(...)，请改用 MyGo 1.0 样式属性 s.Align(s.Center)")
+				}
+				if name == "Center" || (name == "Align" && len(x.Args) == 1) {
 					hasCenterAlign = true
 				}
 				// 0. 防呆：MyGo RGBA 第 4 参数 alpha 为 0..1 浮点，误传 >1 整数会被截断成 100% 不透明
-				if (isUI || isStyle) && name == "RGBA" && len(x.Args) == 4 {
+				if isStyle && name == "RGBA" && len(x.Args) == 4 {
 					if lit, ok := x.Args[3].(*ast.BasicLit); ok && (lit.Kind == token.INT || lit.Kind == token.FLOAT) {
 						if v, err := strconv.ParseFloat(lit.Value, 64); err == nil && v > 1.0 {
 							add(lit.Pos(), "rgba-alpha-range", "ideal", "error", fmt.Sprintf("%s.RGBA 第 4 参数 alpha=%g 必须在 0..1 范围内（非 0..255）", pkg, v))
 						}
 					}
+				}
+				// 0.5 拦截 MyGo 0.x 已移除的 ui.Hex / ui.RGB / ui.RGBA 颜色构造函数
+				if isUI && (name == "Hex" || name == "RGB" || name == "RGBA") {
+					add(x.Pos(), "no-legacy-mygo-0x", "ideal", "error", fmt.Sprintf("检测到已淘汰的 MyGo 0.x 颜色函数 %s.%s(...)，请改用 theme.Of() / theme.Style(...) 令牌", pkg, name))
 				}
 
 				// 1. 根源「假」：严禁调用 ui.Avatar 生成文字头像
@@ -304,7 +310,7 @@ func CheckSource(filename string, src []byte) ([]Finding, error) {
 					add(x.Pos(), "no-text-avatar", "fake", "error", "严禁使用 ui.Avatar 文字头像，请改用 avatars.View(avatars.Options{Seed: ...})")
 				}
 				// 2. 根源「只在理想条件下成立」：业务代码禁止写死颜色（必须走 theme.Of() / theme.Style(...) 令牌）
-				if (isUI || isStyle) && (name == "Hex" || name == "RGB" || name == "RGBA") {
+				if isStyle && (name == "Hex" || name == "RGB" || name == "RGBA") {
 					add(x.Pos(), "no-hardcoded-color", "ideal", "error", fmt.Sprintf("不要在界面里写死 %s.%s(...)，请改用 theme.Of() / theme.Style(...) 令牌以同时兼容浅/深两套主题", pkg, name))
 				}
 				// 3. 根源「堆信号」：禁止滥用渐变与彩色投影

@@ -81,7 +81,7 @@ tool github.com/egoist/mygo/cmd/mygo
 
 require (
 	github.com/egoist/mygo v1.0.0-beta.4
-	github.com/kittors/satin-mygo v0.1.0
+	github.com/kittors/satin-mygo v0.2.1
 )
 `, strings.ToLower(name)),
 		"main.go": `package main
@@ -188,6 +188,15 @@ func TestAppRendersLightAndDark(t *testing.T) {
 	}
 	tt.SetDark(true)
 	tt.Frame()
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Fatalf("存在未追踪信号读取: %v", u)
+	}
+	if se := tt.StaticEffects(); len(se) > 0 {
+		t.Fatalf("存在静态无依赖 Effect: %v", se)
+	}
+	if ow := tt.OwnedWrites(); len(ow) > 0 {
+		t.Fatalf("存在构建期或 Effect 内非法写信号: %v", ow)
+	}
 }
 `,
 	}
@@ -198,6 +207,10 @@ func TestAppRendersLightAndDark(t *testing.T) {
 		}
 	}
 	fmt.Printf("已创建 Satin MyGo 原生项目：%s\n", abs)
+	fmt.Println("下一步：")
+	fmt.Printf("  cd %s && GOWORK=off CGO_ENABLED=0 go mod tidy\n", abs)
+	fmt.Println("  GOWORK=off CGO_ENABLED=0 go tool mygo vet .")
+	fmt.Println("  GOWORK=off CGO_ENABLED=0 go test -trimpath=false ./...")
 	return nil
 }
 

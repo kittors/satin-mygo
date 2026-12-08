@@ -31,8 +31,9 @@ type DialogOptions struct {
 func makeNudgeDriver() (nudgeScale *ui.Signal[float32], trigger func()) {
 	nudgeScale = ui.NewSignal[float32](1)
 	tracker := &motion.NudgeTracker{}
+	c := ui.Current()
 	loop := ui.OnFrame(func(f ui.Frame) bool {
-		if motion.Reduced() {
+		if c.Preferences().ReduceMotion {
 			nudgeScale.Set(1)
 			return false
 		}
@@ -41,9 +42,8 @@ func makeNudgeDriver() (nudgeScale *ui.Signal[float32], trigger func()) {
 		return moving
 	})
 	loop.Stop()
-	c := ui.Current()
 	trigger = func() {
-		if motion.Reduced() {
+		if c.Preferences().ReduceMotion {
 			return
 		}
 		tracker.Trigger(c.Now())

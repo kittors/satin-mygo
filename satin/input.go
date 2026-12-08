@@ -98,8 +98,9 @@ type InputOptions struct {
 func makeShakeDriver(gentle bool) (shakeX *ui.Signal[float32], trigger func()) {
 	shakeX = ui.NewSignal[float32](0)
 	tracker := &motion.ShakeTracker{}
+	c := ui.Current()
 	loop := ui.OnFrame(func(f ui.Frame) bool {
-		if motion.Reduced() {
+		if c.Preferences().ReduceMotion {
 			shakeX.Set(0)
 			return false
 		}
@@ -108,9 +109,8 @@ func makeShakeDriver(gentle bool) (shakeX *ui.Signal[float32], trigger func()) {
 		return moving
 	})
 	loop.Stop()
-	c := ui.Current()
 	trigger = func() {
-		if motion.Reduced() {
+		if c.Preferences().ReduceMotion {
 			return
 		}
 		tracker.Trigger(c.Now(), gentle)

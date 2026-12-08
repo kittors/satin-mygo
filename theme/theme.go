@@ -272,11 +272,14 @@ func Apply(cfg ...Config) *Tokens {
 	if len(cfg) > 0 {
 		conf = cfg[0]
 	}
-	c := currentContext()
+	return applyTo(currentContext(), conf)
+}
+
+func applyTo(c *ui.Context, conf Config) *Tokens {
 	sysDark := false
 	var prev *ui.Theme
 	if c != nil {
-		prev = c.Theme()
+		prev = ui.Untrack(c.Theme)
 		if prev != nil {
 			sysDark = prev.Dark
 		}
@@ -308,25 +311,34 @@ func Apply(cfg ...Config) *Tokens {
 }
 
 // Bind 响应配置函数或信号的变化，实时更新当前窗口的 Satin 主题（适用于主题/密度/圆角实时切换）。
+// 基于 ui.Watch 实现：首帧自动应用初始配置，后续仅在 Config 实际变化时更新主题，
+// 回调天然在 untracked/非 owned 域运行，彻底避免 Effect 自我订阅循环与 OwnedWrites。
 func Bind(cfg func() Config) {
 	if cfg == nil {
 		return
 	}
-	ui.Effect(func() {
-		Apply(cfg())
+	c := currentContext()
+	ui.Watch(cfg, func(next, _ Config) {
+		applyTo(c, next)
 	})
 }
 
-// Of 读取当前作用域生效的 Satin Tokens；在绑定/Effect 中读取会自动订阅窗口主题变化。
-func Of() *Tokens {
+func ofContext(c *ui.Context) *Tokens {
 	if n := len(scopedStack); n > 0 {
 		return scopedStack[n-1]
 	}
-	c := currentContext()
+	if c == nil {
+		c = currentContext()
+	}
 	if c == nil {
 		return Resolve(Config{}, false)
 	}
 	return lookupTokens(c.Theme())
+}
+
+// Of 读取当前作用域生效的 Satin Tokens；在绑定/Effect 中读取会自动订阅窗口主题变化。
+func Of() *Tokens {
+	return ofContext(nil)
 }
 
 // OfPainter 在 Draw 回调内零追踪读取当前绘制上下文生效的 Satin Tokens（自动识别局部 theme.With）。
@@ -337,7 +349,19 @@ func OfPainter(p *ui.Painter) *Tokens {
 	return lookupTokens(p.Theme())
 }
 
+// Reader 在构建期捕获当前窗口或局部 theme.With 作用域，返回可在任意响应式闭包
+// （如 ui.Text(func())、ui.Image(func())、s.Dynamic）内安全调用的主题读取器。
+func Reader() func() *Tokens {
+	if n := len(scopedStack); n > 0 {
+		fixed := scopedStack[n-1]
+		return func() *Tokens { return fixed }
+	}
+	c := currentContext()
+	return func() *Tokens { return ofContext(c) }
+}
+
 // Style 返回跟随当前主题自动更新的 style.Attr；位于 theme.With 局部子树内时固定绑定该子树令牌。
+// 构建期捕获所属窗口上下文，确保外部信号触发重算时仍精准读取目标窗口的实时主题。
 func Style(fn func(tok *Tokens) s.Attr) s.Attr {
 	if fn == nil {
 		return s.Attr{}
@@ -345,24 +369,27 @@ func Style(fn func(tok *Tokens) s.Attr) s.Attr {
 	if n := len(scopedStack); n > 0 {
 		return fn(scopedStack[n-1])
 	}
+	read := Reader()
 	return s.Dynamic(func() s.Attr {
-		return fn(Of())
+		return fn(read())
 	})
 }
 
 // Color 返回跟随当前主题自动更新的颜色读取函数，可直接传入 s.Background / s.TextColor / s.BorderColor。
 func Color(fn func(tok *Tokens) s.Color) func() s.Color {
-	if n := len(scopedStack); n > 0 {
-		fixed := scopedStack[n-1]
-		return func() s.Color { return fn(fixed) }
-	}
-	return func() s.Color { return fn(Of()) }
+	read := Reader()
+	return func() s.Color { return fn(read()) }
 }
 
 // With 在局部子树内临时覆盖 Satin 主题（如浅色页中嵌入深色预览卡），退出即随 ui.Themed 自动恢复。
 func With(cfg Config, fn func()) ui.Element {
 	c := currentContext()
-	sysDark := c != nil && c.Theme() != nil && c.Theme().Dark
+	sysDark := false
+	if c != nil {
+		if prev := ui.Untrack(c.Theme); prev != nil {
+			sysDark = prev.Dark
+		}
+	}
 	tok := Resolve(cfg, sysDark)
 	registerTokens(tok)
 	return ui.Themed(tok.UI).Children(func() {
